@@ -10,7 +10,7 @@ A stdio MCP server (`tools/knowledge_mcp.py`) exposing six tools — `list_docum
 machine. Model inference is optional.
 
 Full detail: [INSTALL.md](INSTALL.md). Layout and parsing pipeline: [docs/pipeline.md](docs/pipeline.md).
-Architecture: [docs/architecture.png](docs/architecture.png).
+Architecture: [docs/architecture.html](docs/architecture.html) (offline single file; stills in docs/architecture-preview-*.png).
 
 ## Do this, in order
 

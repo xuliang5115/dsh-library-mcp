@@ -45,8 +45,6 @@
 
 回答「哪篇论文讨论过这个方法」时，一段命中摘要就能指路。要引用文中的公式或数值，还需要知道它在哪一页、上下文说了什么。这个项目把 PDF 按页拆成正文、公式和图表题注，让 MCP 客户端用文档 ID、PDF 页码和块号找回出处。
 
-![客户端经 MCP 服务查询 SQLite 页块索引，语义服务和解析队列为可选组件](docs/architecture.png)
-
 [打开交互式架构图，逐步查看一次检索与引文核验](docs/architecture.html)（下载后可离线打开）。
 
 <picture>
@@ -204,13 +202,13 @@ uv run --with numpy tools/knowledge.py doctor
 
 ## 联系方式
 
-维护者：徐亮（[电子邮件][email]）。项目讨论和问题跟踪见[私有仓库][repo]。
+维护者：Yoshino（[电子邮件][email]）。项目讨论和问题跟踪见[私有仓库][repo]。
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
 
 ## 致谢
 
-PDF 解析使用 [MinerU][mineru]，向量编码和重排使用 BAAI 的 [bge-m3][embed-model] 与 [bge-reranker-v2-m3][rerank-model]。架构图使用 [draw.io][drawio] 绘制（交互版见 [docs/architecture.html](docs/architecture.html)），项目页沿用 [Best-README-Template][template] 的结构。
+PDF 解析使用 [MinerU][mineru]，向量编码和重排使用 BAAI 的 [bge-m3][embed-model] 与 [bge-reranker-v2-m3][rerank-model]。交互式架构页见 [docs/architecture.html](docs/architecture.html)，项目页沿用 [Best-README-Template][template] 的结构。
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
 
@@ -232,5 +230,4 @@ PDF 解析使用 [MinerU][mineru]，向量编码和重排使用 BAAI 的 [bge-m3
 [mineru]: https://github.com/opendatalab/MinerU
 [embed-model]: https://huggingface.co/BAAI/bge-m3
 [rerank-model]: https://huggingface.co/BAAI/bge-reranker-v2-m3
-[drawio]: https://www.drawio.com/
 [template]: https://github.com/othneildrew/Best-README-Template
