@@ -10,6 +10,29 @@ number or a formula can be walked back to the original.
 Data stays on your machine: one SQLite file, no server, no upload. The semantic layer is optional — when
 it is absent the server falls back to keyword search (BM25) and says so.
 
+**Installing it?** [INSTALL.md](INSTALL.md) is the step-by-step (written to be executed by a person or an
+agent), and [AGENTS.md](AGENTS.md) is the same procedure addressed to a coding agent.
+
+![architecture](docs/architecture.png)
+
+## Say it in plain language
+
+| You say | The tool that answers it | What actually runs |
+|---|---|---|
+| "what do I have on parabolic equations?" | `search` | BM25 over page blocks + bge-m3 vectors, fused by reciprocal rank, optional cross-encoder rerank |
+| "which papers discuss range-dependent noise?" | `search` (no `document`) | same, across every document; each hit carries `document p<page>` |
+| "give me the evidence for the starting-field problem" | `brief` | picks the 3 best sections and returns their text, equations and figure captions within a character budget |
+| "what does page 500 actually say?" | `page` | reads that PDF page as ordered blocks: prose, LaTeX, captions with image paths |
+| "is this sentence really on page 150?" | `verify` | longest-common-substring match against the stored blocks; answers `exact` / `partial` / `moved` / `missing` |
+| "add these PDFs to my library" | `ingest` | hashes each file, skips what is already there, copies the rest into `inbox/` for the parser |
+| "how much of my folder is indexed?" | `list_documents` | `coverage`: pages in the library versus PDFs still sitting in the source folder |
+| "rebuild the index" / "is this machine set up?" | `doctor`, `rebuild` (CLI) | re-scans `store/` and `library/`, prints root, database, coverage, search mode, vector count |
+| "make the boxes in this book readable" | `bookindex.py index` (CLI) | derives the printed-vs-PDF page offset from the table of contents and writes `INDEX.md` |
+| "the scanned text has `Œ0; s` instead of `[0, s]`" | `textrepair.py report/apply` (CLI) | records each fix in `text-repairs.json`, applied at read time and reversible |
+
+## Tools
+
+
 ## Why
 
 Ask an agent "what does this paper say about the starting field" and it will quote the abstract. Ask for

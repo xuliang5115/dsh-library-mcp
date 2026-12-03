@@ -26,3 +26,6 @@ desktop.ini
 
 # Runtime logs
 *.log
+
+# drawio working bundles and sidecars
+.drawio-tmp/
