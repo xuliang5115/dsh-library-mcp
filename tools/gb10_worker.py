@@ -11,7 +11,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parent
-VENV = Path.home() / "mineru-venv/bin/python"
+VENV = Path(os.environ.get("LIBRARY_MINERU_PYTHON") or (Path.home() / "mineru-venv/bin/python"))
 
 def digest(path):
     with path.open("rb") as file:

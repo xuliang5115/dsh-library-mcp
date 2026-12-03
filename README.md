@@ -45,7 +45,12 @@
 
 问「哪篇论文讲过这个方法」，一段命中摘要就能指路。要引公式或数值，还得知道它在哪一页、上下文怎么说。这个项目把 PDF 拆成按页的正文、公式和题注块，让 MCP 客户端用文档 ID、PDF 页码和块号找回出处。
 
-[打开交互式架构图](docs/architecture.html)，看一次检索到核验的全过程。
+交互版能悬停、能一步步走完 search → verify：[`docs/architecture.html`](docs/architecture.html)。GitHub 对仓库里的 HTML 只给源码，想看效果请拉到本地打开（离线可用）：
+
+```powershell
+gh repo clone xuliang5115/dsh-library-mcp
+start docs/architecture.html        # macOS 用 open，Linux 用 xdg-open
+```
 
 <p align="center">
   <img src="docs/architecture-flow.svg" alt="请求从 MCP 客户端流向 MCP 服务、检索层和页块索引；下方是解析流水线，inbox 经 GPU worker 变成 store 里的页块与 INDEX.md" width="100%">
@@ -177,6 +182,8 @@ uv run --python 3.11 tools/gb10_queue.py run
 | `LIBRARY_GB10_SSH`、`LIBRARY_REMOTE_ROOT` | GPU 解析主机的 SSH 目标与远端工作目录。 |
 | `LIBRARY_SSH_KEY`、`LIBRARY_SSH_KNOWN_HOSTS` | 解析队列的 SSH 身份密钥与 known_hosts 路径。 |
 | `LIBRARY_PYTHON` | DeepSeek Harness 安装脚本写进 bundle 的解释器路径。 |
+| `LIBRARY_MINERU_PYTHON` | 解析端 venv 的解释器，默认 `~/mineru-venv/bin/python`。 |
+| `LIBRARY_ML_PORT` | 模型服务端口，默认 8077。 |
 
 要开语义检索：在模型主机上用 `tools/fetch_models.py` 下权重，在装了 PyTorch、Transformers、FastAPI、Uvicorn 的环境里跑 `tools/ml_service.py` 并保持在线，然后在库主机上建向量。
 
