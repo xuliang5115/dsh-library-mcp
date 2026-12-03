@@ -1,55 +1,35 @@
-<!-- 让 back to top 链接在旧版渲染器里也能用 -->
 <a id="readme-top"></a>
 
-[![Python][python-shield]][python-url]
+[![Python 3.10+][python-shield]][python-url]
 [![SQLite FTS5][sqlite-shield]][sqlite-url]
 [![MCP stdio][mcp-shield]][mcp-url]
-[![MIT License][license-shield]][license-url]
+[![MIT 许可证][license-shield]][license-url]
 
-<br />
 <div align="center">
-  <h3 align="center">dsh-library-mcp</h3>
-
-  <p align="center">
-    让 Agent 读正文所在的那一页，而不是摘要。
-    <br />
-    <a href="INSTALL.md"><strong>安装指南 »</strong></a>
-    <br />
-    <br />
-    <a href="INSTALL.md">安装</a>
-    &middot;
-    <a href="AGENTS.md">给 Agent 的说明</a>
-    &middot;
+  <h1>dsh-library-mcp</h1>
+  <p>让 Agent 检索本地 PDF，读到原页，核对引文。</p>
+  <p>
+    <a href="INSTALL.md"><strong>安装指南</strong></a> ·
+    <a href="AGENTS.md">Agent 安装说明</a> ·
     <a href="docs/pipeline.md">解析流水线</a>
-    &middot;
-    <a href="https://github.com/xuliang5115/dsh-library-mcp/issues">报告问题</a>
   </p>
 </div>
 
-<!-- 目录 -->
 <details>
   <summary>目录</summary>
   <ol>
-    <li>
-      <a href="#关于项目">关于项目</a>
+    <li><a href="#关于项目">关于项目</a></li>
+    <li><a href="#快速开始">快速开始</a>
       <ul>
-        <li><a href="#为什么还要做一个检索工具">为什么还要做一个检索工具</a></li>
-        <li><a href="#技术栈">技术栈</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#快速开始">快速开始</a>
-      <ul>
-        <li><a href="#前置条件">前置条件</a></li>
-        <li><a href="#安装">安装</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#用法">用法</a>
-      <ul>
-        <li><a href="#自然语言与工具对照">自然语言与工具对照</a></li>
-        <li><a href="#工具">工具</a></li>
+        <li><a href="#准备文献库">准备文献库</a></li>
+        <li><a href="#建立索引">建立索引</a></li>
         <li><a href="#接入客户端">接入客户端</a></li>
+      </ul>
+    </li>
+    <li><a href="#用法">用法</a>
+      <ul>
+        <li><a href="#工具一览">工具一览</a></li>
+        <li><a href="#核验引文">核验引文</a></li>
       </ul>
     </li>
     <li><a href="#配置">配置</a></li>
@@ -61,120 +41,64 @@
   </ol>
 </details>
 
-<!-- 关于项目 -->
 ## 关于项目
 
-![dsh-library-mcp 架构](docs/architecture.png)
+回答「哪篇论文讨论过这个方法」时，一段命中摘要就能指路。要引用文中的公式或数值，还需要知道它在哪一页、上下文说了什么。这个项目把 PDF 按页拆成正文、公式和图表题注，让 MCP 客户端用文档 ID、PDF 页码和块号找回出处。
 
-> 两张图的源文件在 `docs/*.drawio`，生成它们用的声明式描述在 `docs/diagrams/*.spec.yaml`；改图请改 spec 再重新导出 PNG，不要手改 drawio XML。安装流程图见 [INSTALL.md](INSTALL.md)。
+![客户端经 MCP 服务查询 SQLite 页块索引，语义服务和解析队列为可选组件](docs/architecture.png)
 
-把一摞论文、书和自己的笔记指给它。它按页建索引，然后给 Agent 六个工具：找到某个话题在哪里讨论、取一个证据包、读原文那一页，以及**核验一句话是否真在它声称的那一页上**。每个结果都带 `文档ID p页码`，数字和公式能一路回溯到原页。
+[打开交互式架构图，逐步查看一次检索与引文核验](docs/architecture.html)（下载后可离线打开）。
 
-数据留在本机：一个 SQLite 文件，没有服务端，不上传。语义层是可选的——没有它时自动退回关键词检索（BM25），并且在返回里说明当前模式。
+| 组件 | 职责 |
+| --- | --- |
+| MCP 服务 | `tools/knowledge_mcp.py` 通过标准输入输出（stdio）提供六个工具。客户端既能查询已建好的库，也能投递新 PDF。 |
+| 页块索引 | `tools/knowledge.py` 查询 SQLite。FTS5 表 `passages` 支持 BM25 关键词检索，可选的 `vectors` 表保存页块向量。 |
+| 语义服务（可选） | `tools/ml_service.py` 默认监听端口 `8077`。混合检索融合 BM25 与 bge-m3 向量的排名，还可用 bge-reranker-v2-m3 重排候选。模型服务或向量不可用时，混合检索返回 `mode: "bm25"`。 |
+| PDF 解析（可选） | 队列把 `inbox/` 中的 PDF 交给 GPU 上的 MinerU，校验产物后归档到 `store/<ab>/<cd>/<sha256>/`。`bookindex.py` 在文档目录生成阅读索引 `INDEX.md`。 |
 
-### 为什么还要做一个检索工具
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-问 Agent「这篇论文对起始场怎么讲」，它会引用摘要；问一个具体数值，它会编一个听起来对的。问题不在知识，而在**证据**：没有便宜的办法去核对一句话是否在第 500 页。
-
-这个服务器让核对变便宜。`verify` 返回 `exact`、`partial`、`moved`（附正确页码）或 `missing`，判断依据是库里存的正文，不是模型记忆。
-
-### 技术栈
-
-* [![Python][python-shield]][python-url]
-* [![SQLite][sqlite-shield]][sqlite-url] —— 单文件，FTS5 管关键词召回，旁边一张向量表
-* [bge-m3 与 bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-m3) —— 可选向量与重排
-* [Model Context Protocol](https://modelcontextprotocol.io) —— stdio，六个工具，不起 HTTP 服务
-* DeepSeek Harness —— 可选 bundle，一条命令接好
-
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
-
-<!-- 快速开始 -->
 ## 快速开始
 
-完整、可逐条核对的安装流程在 [INSTALL.md](INSTALL.md)；同一份流程写给编码 Agent 的版本是 [AGENTS.md](AGENTS.md)。下面是精简版。
+### 准备文献库
 
-### 前置条件
+准备 [uv][uv-url] 或 Python 3.10+，以及仓库以外的文献库目录。此仓库为私有仓库，有访问权限的账号可通过 SSH 克隆。
 
-* Python 3.10+ **或** [uv](https://docs.astral.sh/uv/)（它替你下解释器）
-  ```sh
-  uv --version || python --version
-  ```
-* 一个放库的目录；PDF 仍然是你的
-* 可选：一台带 GPU 的机器做解析；约 4.4 GB 显存跑语义层；DeepSeek Harness 用来装 bundle
+```sh
+git clone git@github.com:xuliang5115/dsh-library-mcp.git
+cd dsh-library-mcp
+```
 
-### 安装
+在仓库根目录创建 UTF-8 编码的 `library.env`，将示例路径换成本机绝对路径。第一行指定存放索引和解析产物的目录，第二行指定统计 PDF 数量时扫描的目录。
 
-1. 用 SSH 克隆
-   ```sh
-   git clone git@github.com:xuliang5115/dsh-library-mcp.git
-   cd dsh-library-mcp
-   ```
-2. 在 `tools/` 旁写一份 `library.env`（已被 git 忽略），或从示例复制
-   ```sh
-   cp tools/library.env.example library.env
-   ```
-   ```ini
-   LIBRARY_ROOT=/path/to/library
-   LIBRARY_DB=/path/to/library/catalog/knowledge.sqlite3
-   LIBRARY_SOURCE=/path/to/pdfs
-   LIBRARY_ML_URLS=http://127.0.0.1:8077
-   ```
-3. 建索引并体检
-   ```sh
-   uv run tools/knowledge.py rebuild
-   uv run tools/knowledge.py doctor
-   ```
-4. 加入文献（按 SHA-256 跳过已解析、已登记的）
-   ```sh
-   uv run tools/ingest.py ~/papers --dry-run
-   uv run tools/ingest.py ~/papers
-   ```
-5. 可选语义层
-   ```sh
-   uv run tools/fetch_models.py
-   uv run tools/ml_service.py
-   uv run tools/knowledge.py embed
-   ```
-6. 接客户端 —— 见[接入客户端](#接入客户端)
+```ini
+LIBRARY_ROOT=/path/to/library
+LIBRARY_SOURCE=/path/to/pdfs
+```
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
+### 建立索引
 
-<!-- 用法 -->
-## 用法
+**已有文献登记库。** 确认库根目录下有 `catalog/library.sqlite` 及其 `papers` 表。`rebuild` 会读取登记记录和 `store/` 中的解析清单，生成检索索引。若已有可用的 `catalog/knowledge.sqlite3`，可以直接运行第二条命令。
 
-### 自然语言与工具对照
+```sh
+uv run --with pymupdf tools/knowledge.py rebuild
+uv run tools/knowledge.py doctor
+```
 
-| 你说 | 应答的工具 | 底层实际做了什么 |
-|---|---|---|
-| 「我这儿有哪些讲抛物方程的？」 | `search` | 页块上的 BM25 + bge-m3 向量，按倒数排名融合，可选交叉编码器重排 |
-| 「哪几篇讨论距离相关的噪声？」 | `search`（不传 `document`） | 同上，跨全部文档；每条命中都带 `文档ID p页码` |
-| 「给我起始场这个问题的证据」 | `brief` | 挑出最相关的 3 个小节，按预算返回正文、公式与图注 |
-| 「第 500 页到底怎么写的？」 | `page` | 把那一页按顺序读成块：正文、LaTeX、带图片路径的题注 |
-| 「这句话真在第 150 页吗？」 | `verify` | 对库内块做最长公共子串匹配，返回 `exact` / `partial` / `moved` / `missing` |
-| 「把这些 PDF 加进库里」 | `ingest` | 逐份算哈希，已有的跳过，其余复制进 `inbox/` 交给解析器 |
-| 「我的目录里还有多少没入库？」 | `list_documents` | `coverage`：库内页数对比源目录里尚未解析的 PDF 数 |
-| 「重建索引」/「这台机器配好了吗？」 | `doctor`、`rebuild`（命令行） | 重新扫描 `store/` 与 `library/`，打印根目录、数据库、覆盖率、检索模式、向量数 |
-| 「把这本书的章节排出来」 | `bookindex.py index`（命令行） | 用目录与正文标题推出印张页码偏移，生成 `INDEX.md` |
-| 「正文写成 `Œ0; s`，应该是 `[0, s]`」 | `textrepair.py report/apply`（命令行） | 每处修正记进 `text-repairs.json`，读取时生效，可整体撤销 |
+使用已有的 Python 环境时，可用 `python -X utf8 -B tools/knowledge.py rebuild` 和 `python -X utf8 -B tools/knowledge.py doctor`。从已登记的 PDF 直接提取正文时需要 PyMuPDF。`doctor` 输出中的 `database` 应指向目标索引，`coverage` 给出文档数和总页数。
 
-### 工具
+**只有原始 PDF。** 配好 MinerU 工作进程后，先预览待投递的文件，再复制到 `inbox/`。队列解析成功后会把页块写入索引。Windows 队列脚本使用 Python 3.11+。部署与产物布局见[解析流水线][pipeline]。
 
-| 工具 | 参数 | 返回 |
-|---|---|---|
-| `list_documents` | — | 每份文档的页数、阅读索引路径，以及覆盖率 |
-| `search` | `query`、`document?`、`limit?`、`mode?`、`rerank?` | 页块：`document, pdf_page, block, kind, section, excerpt, asset` 与分数 |
-| `page` | `document`、`pdf_page`、`from_block?`、`count?` | 一页的块序列：正文、公式 LaTeX、带图片路径的题注 |
-| `brief` | `document`、`topic`、`budget?` | 最相关的 3 个小节，含正文、公式与图注 |
-| `verify` | `document`、`pdf_page`、`quote` | `exact` / `partial` / `moved` / `missing`、分数与命中的原文 |
-| `ingest` | `paths`、`dry_run?`、`limit?` | 把 PDF 排进解析队列，已在库的按哈希跳过 |
+```sh
+uv run tools/ingest.py /path/to/pdfs --dry-run
+uv run tools/ingest.py /path/to/pdfs
+```
 
-`document` 是源 PDF 的 SHA-256 前 8 位以上，例如 `aae501c2`。`mode` 取 `hybrid`（默认）、`bm25` 或 `vector`；`rerank` 是交叉编码器重排的条数（0 表示关闭）。
+若已配置远端工作进程，可在 Windows 上用 `uv run --python 3.11 tools/gb10_queue.py run` 处理本批文件，或用 `watch` 持续监听。
 
 ### 接入客户端
 
-没有必须先装的插件：DeepSeek Harness 自带 MCP 客户端，其它客户端只要会说 stdio。`dsh-mcp-tools` 是可选的——它给一个设置页，能按工具开关，也能在保存前先「测试连接」。
-
-**任意 MCP 客户端（stdio）**，六个工具，不起 HTTP 服务：
+在支持 stdio 的 MCP 客户端中添加以下配置，替换代码目录和库根目录。连接后调用 `list_documents`，用返回的 `documents` 和 `coverage` 确认接入的是预期文献库。
 
 ```json
 {
@@ -189,98 +113,117 @@
 }
 ```
 
-**DeepSeek Harness**：先按本机渲染配置，再装 bundle：
+使用 Python 时，将 `command` 设为解释器路径，`args` 设为 `["-X", "utf8", "-B", "/path/to/checkout/tools/knowledge_mcp.py"]`。DeepSeek Harness 也可运行 `pwsh -File tools/install-library-mcp.ps1` 生成适配本机路径的 bundle，再按[安装指南][install]接入。
 
-```powershell
-pwsh -File tools/install-library-mcp.ps1
-# plugin_manager action=install_bundle target="file:<checkout>/dsh/library-mcp"
-```
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
+## 用法
 
-<!-- 配置 -->
+### 工具一览
+
+| MCP 工具 | 必填参数 | 用途与返回 |
+| --- | --- | --- |
+| `list_documents` | 无 | 列出文档 ID、标题、页数、阅读索引路径和全库统计 `coverage`。 |
+| `search` | `query` | 在全库或指定文档内检索。每条命中带文档 ID、PDF 页码、块号和摘录，`mode` 表明本次调用使用的检索方式。 |
+| `brief` | `document`、`topic` | 在字符预算 `budget` 内读取最多三个相关小节，返回所读页码及相关正文、公式和图表题注。 |
+| `page` | `document`、`pdf_page` | 按原顺序读取指定页的内容块。可用 `from_block` 和 `count` 继续读同一页。 |
+| `verify` | `document`、`pdf_page`、`quote` | 将引文与库内页文比对，返回判定 `verdict` 和匹配分数。 |
+| `ingest` | `paths` | 接受 PDF 或目录的绝对路径列表，按 SHA-256 跳过已解析或已登记的文档，返回逐文件处理结果。可用 `dry_run` 预览。 |
+
+`document` 可用源 PDF 的 SHA-256 唯一前缀，至少 8 位。`pdf_page` 从 1 开始，按 PDF 文件的页面顺序计数。`search` 接受 `hybrid`（默认）、`bm25` 和 `vector` 三种模式，`rerank: 0` 可关闭重排。
+
+### 核验引文
+
+例如，想知道「作者如何定义起始场」，先用 `search` 找到相关文档，再把命中的 `document` 交给 `brief`。沿 `pages_read` 中的页码用 `page` 读上下文，最后将选中的原句连同文档 ID 和页码传给 `verify`。直接引用以 `exact` 为准。
+
+| `verdict` | 含义与下一步 |
+| --- | --- |
+| `exact` | 指定页匹配分数 ≥ 0.95。对照原文引用，并保留该 PDF 页码。 |
+| `partial` | 指定页只匹配到部分引文。回到该页核对文字，再提交原句。 |
+| `moved` | 同一文档的其他候选页命中。用 `found` 返回的页码重新核验。 |
+| `missing` | 在所查页面中未找到足够匹配的文本。重新检索关键词或检查文档 ID。 |
+
+<p align="right"><a href="#readme-top">回到顶部</a></p>
+
 ## 配置
 
-全部可选。取值顺序是：环境变量 → `<checkout>/library.env` → `<root>/library.env` → 默认值。示例见 [tools/library.env.example](tools/library.env.example)。
+机器路径可参考[配置样例][env-example]。常用设置写在仓库根目录的 `library.env`，也可由启动进程传入。使用自定义数据库或模型目录时，请按下表设置对应进程。
 
-| 键 | 含义 |
-|---|---|
-| `LIBRARY_ROOT` | 库根目录（默认是代码仓库自身） |
-| `LIBRARY_DB` | 索引数据库（默认 `<root>/catalog/knowledge.sqlite3`） |
-| `LIBRARY_SOURCE` | 用来统计「尚未入库的 PDF」的源目录 |
-| `LIBRARY_ML_URLS` | 模型服务地址，逗号分隔 |
-| `LIBRARY_MODELS_DIR` | 本地模型目录 |
-| `LIBRARY_GB10_SSH`、`LIBRARY_SSH_KEY`、`LIBRARY_SSH_KNOWN_HOSTS`、`LIBRARY_REMOTE_ROOT` | 解析流水线的传输参数 |
+| 设置 | 用途 |
+| --- | --- |
+| `LIBRARY_ROOT` | 库根目录。核心工具未配置时使用仓库根目录。 |
+| `LIBRARY_DB` | 默认是库内的 `catalog/knowledge.sqlite3`。使用其他位置时，为 CLI 和 MCP 服务设置此环境变量。DeepSeek Harness 安装脚本也会从 `library.env` 读取它。 |
+| `LIBRARY_SOURCE` | `coverage.pdfs_on_disk` 扫描的源目录，按 PDF 文件名去重计数。用 `ingest` 指定要投递的文件。 |
+| `LIBRARY_ML_URLS` | 逗号分隔的模型服务候选地址，例如 `http://127.0.0.1:8077`。 |
+| `LIBRARY_MODELS_DIR` | 本地模型目录。自定义下载位置时，为 `fetch_models.py` 和 `ml_service.py` 设置同一环境变量。 |
+| `LIBRARY_EMBED_MODEL`、`LIBRARY_RERANK_MODEL` | 模型服务进程的环境变量，可指定各模型的路径或模型 ID。 |
+| `LIBRARY_GB10_SSH`、`LIBRARY_REMOTE_ROOT` | GPU 解析主机的 SSH 目标及远端工作目录。 |
+| `LIBRARY_SSH_KEY`、`LIBRARY_SSH_KNOWN_HOSTS` | 解析队列的 SSH 身份密钥和已知主机文件的路径。 |
+| `LIBRARY_PYTHON` | DeepSeek Harness 安装脚本写入 bundle 的解释器路径。 |
 
-解析是另一条可选流水线：[docs/pipeline.md](docs/pipeline.md)。`tools/bookindex.py` 为每本书生成 `INDEX.md`；`tools/textrepair.py` 通过可复核的侧车文件修字体编码造成的乱码。
+要启用语义检索，在模型主机上用 `tools/fetch_models.py` 下载权重，在装有 PyTorch、Transformers、FastAPI 和 Uvicorn 的环境中运行 `tools/ml_service.py` 并保持服务在线。然后在文献库主机上生成向量并检查数量。
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
+```sh
+uv run --with numpy tools/knowledge.py embed
+uv run --with numpy tools/knowledge.py doctor
+```
 
-<!-- 路线图 -->
+`doctor` 的 `search_mode` 应为 `hybrid`，`vectors` 给出已写入的向量数。查询时以 `search` 实际返回的 `mode` 为准。
+
+<p align="right"><a href="#readme-top">回到顶部</a></p>
+
 ## 路线图
 
-- [x] 一个 SQLite 索引上的六个 MCP 工具
-- [x] 混合检索：BM25 + 向量 + 倒数排名融合 + 交叉编码器重排
-- [x] `verify` 给出 `exact` / `partial` / `moved` / `missing`
-- [x] 可移植：模板 + 安装脚本、五个环境变量、`doctor` 自检
-- [x] 每本书的 `INDEX.md`，含印张与 PDF 页码换算
-- [x] 可复核的文本修订，用于字体编码乱码
-- [ ] `search` 结果带块级出处（小节 + 页码范围）
-- [ ] 面向大库的 `genre` / `collection` 过滤
-- [ ] 向量超过约 20 万时，用开关切到 ANN 索引
+- [x] 页块检索、单页阅读与引文核验
+- [x] 可选的向量检索与候选重排
+- [x] 每本文献的阅读索引与可复核的文本修正
+- [ ] 在检索结果中补充出处所在小节的页码范围
+- [ ] 支持按 `genre` 或 `collection` 筛选
+- [ ] 为大规模向量库提供可切换的近似最近邻索引
 
-已知问题与提案见 [issues](https://github.com/xuliang5115/dsh-library-mcp/issues)。
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
-
-<!-- 参与贡献 -->
 ## 参与贡献
 
-欢迎贡献。最有用的三类是：解析质量、检索排序、安装路径上的坑。
+有仓库访问权限的协作者可在 [Issues][issues] 提交问题，或从工作分支发起 Pull Request。报告解析或检索问题时，请附复现步骤、实际输出和预期结果。提交前请排除本机的 `library.env`、PDF、`store/`、`library/`、`catalog/` 和模型文件。
 
-1. Fork 本仓库
-2. 建分支（`git checkout -b feature/AmazingFeature`）
-3. 提交（`git commit -m 'Add some AmazingFeature'`）
-4. 推送（`git push origin feature/AmazingFeature`）
-5. 发 Pull Request
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-请不要提交 `library.env`、`store/`、`library/`、`catalog/` —— 那些是数据。
-
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
-
-<!-- 许可证 -->
 ## 许可证
 
-MIT 许可证，详见 [LICENSE](LICENSE)。
+本项目采用 [MIT 许可证][license-url]。
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-<!-- 联系方式 -->
 ## 联系方式
 
-徐亮 — xuliang5115@users.noreply.github.com
+维护者：徐亮（[电子邮件][email]）。项目讨论和问题跟踪见[私有仓库][repo]。
 
-项目地址：[https://github.com/xuliang5115/dsh-library-mcp](https://github.com/xuliang5115/dsh-library-mcp)
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
-
-<!-- 致谢 -->
 ## 致谢
 
-* [MinerU](https://github.com/opendatalab/MinerU) —— 保留 LaTeX 公式的页块解析
-* [BAAI bge-m3](https://huggingface.co/BAAI/bge-m3) 与 [bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3)
-* [uv](https://docs.astral.sh/uv/) —— 脚本内联依赖，不用建虚拟环境
-* [Best-README-Template](https://github.com/othneildrew/Best-README-Template) —— 本文档的结构取自这里
-* [draw.io](https://www.drawio.com/) —— `docs/` 里的两张图
+PDF 解析使用 [MinerU][mineru]，向量编码和重排使用 BAAI 的 [bge-m3][embed-model] 与 [bge-reranker-v2-m3][rerank-model]。架构图与安装流程图使用 [draw.io][drawio] 绘制，项目页沿用 [Best-README-Template][template] 的结构。
 
-<p align="right">(<a href="#readme-top">回到顶部</a>)</p>
+<p align="right"><a href="#readme-top">回到顶部</a></p>
 
-<!-- 链接与图片变量 -->
 [python-shield]: https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white
 [python-url]: https://www.python.org/
-[sqlite-shield]: https://img.shields.io/badge/SQLite-FTS5%20%2B%20vectors-003B57?style=for-the-badge&logo=sqlite&logoColor=white
-[sqlite-url]: https://www.sqlite.org/
+[sqlite-shield]: https://img.shields.io/badge/SQLite-FTS5-003B57?style=for-the-badge&logo=sqlite&logoColor=white
+[sqlite-url]: https://www.sqlite.org/fts5.html
 [mcp-shield]: https://img.shields.io/badge/MCP-stdio-1D4ED8?style=for-the-badge
 [mcp-url]: https://modelcontextprotocol.io
 [license-shield]: https://img.shields.io/badge/license-MIT-green?style=for-the-badge
-[license-url]: https://github.com/xuliang5115/dsh-library-mcp/blob/main/LICENSE
+[license-url]: LICENSE
+[install]: INSTALL.md
+[pipeline]: docs/pipeline.md
+[env-example]: tools/library.env.example
+[uv-url]: https://docs.astral.sh/uv/
+[issues]: https://github.com/xuliang5115/dsh-library-mcp/issues
+[repo]: https://github.com/xuliang5115/dsh-library-mcp
+[email]: mailto:xuliang5115@users.noreply.github.com
+[mineru]: https://github.com/opendatalab/MinerU
+[embed-model]: https://huggingface.co/BAAI/bge-m3
+[rerank-model]: https://huggingface.co/BAAI/bge-reranker-v2-m3
+[drawio]: https://www.drawio.com/
+[template]: https://github.com/othneildrew/Best-README-Template

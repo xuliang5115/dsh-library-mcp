@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>本地文献库架构 · dsh-library-mcp</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #f7f8f6; --surface: #fff; --ink: #1b302b; --muted: #53675f;
+      --rule: #cdd8d2; --grid: #d0dbd4; --field: #f1f5f0; --green: #17694f;
+      --wash: #dceee2; --mid: #a0c9af; --pale: #eaf4ec; --copper: #92512c;
+      --terminal: #172e29; --terminal-text: #e3efe5; --terminal-label: #acc8b9;
+      --mono: "IBM Plex Mono", Consolas, "SFMono-Regular", monospace;
+      --sans: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #15201d; --surface: #1b2924; --ink: #e1eee6; --muted: #b0c2b7;
+        --rule: #42554b; --grid: #384b40; --field: #1d2d25; --green: #9edab5;
+        --wash: #2b4c3a; --mid: #467555; --pale: #294034; --copper: #e4ac85;
+        --terminal: #101c18;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 var(--sans); }
+    h1, h2, h3, p, ol, dl, dd, pre { margin: 0; }
+    a { color: inherit; }
+    button { color: inherit; font: inherit; cursor: pointer; }
+    code, pre, .code { font-family: var(--mono); }
+    :focus-visible { outline: 3px solid var(--green); outline-offset: 4px; }
+    .wrap { width: min(1392px, 91%); margin-inline: auto; }
+    .icon { width: 20px; height: 20px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .sprites { position: absolute; width: 0; height: 0; overflow: hidden; }
+    header { border-bottom: 1px solid var(--rule); }
+    .mast { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 65px; }
+    .brand { display: flex; align-items: center; gap: 12px; font: 600 16px var(--mono); letter-spacing: -.04em; }
+    .brand svg { width: 30px; height: 30px; color: var(--green); }
+    nav { display: flex; gap: clamp(14px, 2.2vw, 36px); font-size: 14px; }
+    nav a { text-decoration: none; color: var(--muted); }
+    nav a:hover { color: var(--green); text-decoration: underline; text-underline-offset: 5px; }
+    .hero { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 35px 0 31px; }
+    h1 { font-size: clamp(35px, 3.6vw, 58px); line-height: 1.22; letter-spacing: -.045em; }
+    .hero p { color: var(--muted); margin-top: 12px; font-size: clamp(15px, 1.3vw, 19px); }
+    .folio { width: clamp(140px, 16vw, 230px); height: 104px; color: var(--green); }
+    main { padding-bottom: 64px; }
+    section { scroll-margin-top: 20px; }
+    h2 { font-size: 20px; line-height: 1.4; letter-spacing: -.025em; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(308px, 1fr); border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); }
+    .map, .walk { min-width: 0; }
+    .map { display: flex; flex-direction: column; }
+    .bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 19px 23px; flex-wrap: wrap; }
+    .legend { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { width: 17px; border-top: 2px solid var(--green); }
+    .legend span + span i { border-top: 2px dashed var(--copper); }
+    .board {
+      flex: 1; display: grid; align-content: center; padding: 26px 12px 17px;
+      background: radial-gradient(var(--grid) .85px, transparent 1px) 0 0 / 16px 16px, var(--field);
+      border-block: 1px solid var(--rule);
+    }
+    .route { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); position: relative; }
+    .station { position: relative; min-width: 0; text-align: center; }
+    .wire { position: absolute; width: calc(100% - 64px); height: 14px; top: 44px; left: calc(50% + 32px); color: var(--green); }
+    .wire path { vector-effect: non-scaling-stroke; fill: none; stroke: currentColor; }
+    .wire .trail { stroke-width: 2.5; stroke-dasharray: 4 11; animation: flow 1.6s linear infinite; }
+    @keyframes flow { to { stroke-dashoffset: -30; } }
+    @media (prefers-reduced-motion: reduce) { .wire .trail { animation: none; } }
+    .hop { position: absolute; left: 100%; transform: translateX(-50%); top: 21px; color: var(--green); font: 12px var(--mono); padding: 1px 5px; background: var(--field); white-space: nowrap; }
+    .tool-hop { background: var(--green); color: var(--surface); border-radius: 3px; }
+    .node { background: transparent; border: 0; padding: 0; border-radius: 4px; }
+    .node:hover strong, .node:focus-visible strong, .pipe-node:hover strong, .pipe-node:focus-visible strong { color: var(--green); text-decoration: underline; text-underline-offset: 4px; }
+    .station .node { width: 100%; display: flex; align-items: center; flex-direction: column; }
+    .machine { width: 74px; height: 74px; margin: 9px 0 8px; color: var(--green); }
+    .station strong { font-size: clamp(14px,1.22vw,18px); }
+    .station small { font: 12px/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+    .branch { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin-top: 6px; }
+    .ml { grid-column: 2 / 5; justify-self: center; position: relative; margin-top: 26px; padding: 7px 14px; border: 1px dashed var(--copper); background: var(--surface); display: flex; align-items: center; gap: 10px; color: var(--copper); }
+    .ml::before { content: ""; position: absolute; height: 26px; border-left: 1.5px dashed var(--copper); bottom: 100%; left: 50%; }
+    .ml strong { font: 600 13px var(--mono); }
+    .ml small { font-size: 12px; }
+    .models { grid-column: 2 / 5; text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .storage { display: block; color: var(--green); font: 12px/1.6 var(--mono); }
+    .detail { display: flex; gap: 9px; color: var(--muted); font-size: 14px; padding: 13px 22px; align-items: baseline; }
+    .detail .icon { flex: none; align-self: flex-start; margin-top: 2px; width: 16px; height: 16px; color: var(--green); }
+    .toolbox { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 14px 22px 18px; border-top: 1px solid var(--rule); }
+    .toolbox b { font-size: 13px; margin-right: 5px; }
+    .toolbox code { border: 1px solid var(--rule); padding: 1px 6px; font-size: 12px; border-radius: 4px; }
+    .toolbox .current { color: var(--green); background: var(--wash); border-color: var(--green); }
+    .walk { border-left: 1px solid var(--rule); padding: 0 21px 18px; display: flex; flex-direction: column; gap: 12px; }
+    .walk .bar { padding: 19px 0 0; }
+    .counter { font: 13px var(--mono); color: var(--muted); }
+    .steps { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 3px; border-radius: 6px; background: var(--field); border: 1px solid var(--rule); }
+    .steps button { border: 0; background: transparent; padding: 6px 0; font: 13px var(--mono); border-radius: 3px; }
+    .steps button[aria-current="step"], .next { background: var(--green); color: var(--surface); }
+    .walk h3 { font-size: 19px; }
+    .walk p { color: var(--muted); font-size: 14px; min-height: 3.2em; margin-top: 3px; }
+    .sample { background: var(--terminal); color: var(--terminal-text); padding: 13px 16px; border-radius: 5px; }
+    .sample dt { color: var(--terminal-label); font-size: 12px; margin-bottom: 4px; }
+    .sample dt:not(:first-child) { border-top: 1px solid #4a5c51; padding-top: 8px; margin-top: 9px; }
+    pre { font: 13px/1.55 var(--mono); white-space: pre; overflow-x: auto; }
+    .controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+    .controls small { color: var(--muted); font-size: 12px; }
+    .next { display: inline-flex; align-items: center; gap: 9px; padding: 6px 13px; border: 0; border-radius: 4px; font-size: 13px; }
+    .next:hover { filter: brightness(1.12); }
+    .next .icon { width: 15px; height: 15px; }
+    .lower { margin-top: 33px; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 38px; }
+    .lower h2 { display: flex; align-items: center; gap: 9px; }
+    .lower h2 .icon { color: var(--green); }
+    .lower section > p { color: var(--muted); font-size: 14px; margin: 7px 0 16px; }
+    .pipe { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
+    .pipe li { position: relative; min-width: 0; }
+    .pipe li:not(:last-child)::after { content: ""; position: absolute; left: 46px; right: 0; top: 15px; border-top: 1px dashed var(--copper); }
+    .pipe li:not(:last-child)::before { content: ""; width: 5px; height: 5px; border: solid var(--copper); border-width: 1px 1px 0 0; transform: rotate(45deg); position: absolute; right: 0; top: 13px; }
+    .pipe-node { padding: 0; border: none; background: transparent; text-align: left; border-radius: 3px; }
+    .pipe-node .icon { display: block; margin: 0 0 8px; color: var(--copper); width: 29px; height: 29px; }
+    .pipe strong { display: block; font: 600 15px var(--mono); }
+    .pipe small { display: block; font-size: 13px; color: var(--muted); }
+    .pipe-info { background: var(--field); margin-top: 14px; padding: 9px 12px; overflow-wrap: anywhere; border-left: 2px solid var(--rule); }
+    .verdicts { list-style: none; padding: 0; }
+    .verdicts li { display: grid; grid-template-columns: 76px 1fr; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+    .verdicts code { font-weight: 600; }
+    .verdicts li:first-child code { color: var(--green); }
+    @media (max-width: 1040px) {
+      .workspace { grid-template-columns: minmax(0,1fr); }
+      .walk { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-content: start; gap: 10px 26px; border: 0; border-top: 1px solid var(--rule); padding: 18px 22px; }
+      .walk .bar { padding: 0; }
+      .walk .steps { align-self: start; }
+      .walk .sample { grid-column: 2; grid-row: 1 / 5; }
+      .walk > :not(.sample) { grid-column: 1; }
+      .lower { grid-template-columns: 1fr; }
+      .board { padding-block: 20px; }
+    }
+    @media (max-width: 620px) {
+      .wrap { width: 92%; }
+      .mast { align-items: flex-start; flex-direction: column; gap: 8px; padding-block: 13px; }
+      .hero { padding-block: 25px; }
+      .folio { display: none; }
+      .bar { padding: 14px; }
+      .walk { display: flex; padding: 16px; }
+      .walk .steps { align-self: stretch; }
+      .board { padding-inline: 8px; }
+      .route { grid-template-columns: 1fr; gap: 24px; }
+      .station .node { display: grid; grid-template-columns: 55px 1fr; text-align: left; column-gap: 14px; width: 235px; margin: auto; }
+      .machine { grid-row: span 2; width: 52px; height: 52px; margin: 0; }
+      .station strong { align-self: end; }
+      .station small { align-self: start; }
+      .wire { width: 28px; left: calc(50% - 105px); top: calc(100% + 5px); transform: rotate(90deg); }
+      .hop { top: 100%; left: calc(50% - 69px); transform: none; }
+      .branch { display: block; text-align: center; }
+      .ml { margin: 12px auto 0; }
+      .ml::before { display: none; }
+      .detail, .toolbox { padding: 12px 14px; }
+      .lower { gap: 24px; margin-top: 24px; }
+      .pipe { gap: 8px; }
+      .pipe strong { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- All drawings reference primitives in this document. -->
+  <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="books" viewBox="0 0 32 32">
+        <path d="M2 7h7v21H2zm10-3h7v24h-7zm9 5 6-2 6 19-6 2z" fill="currentColor" stroke="none"/>
+        <path d="M4 12h3m7-2h3m7 3 3-1" stroke="var(--paper)" stroke-width="2"/>
+      </symbol>
+      <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+      <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+      <symbol id="inbox" viewBox="0 0 24 24"><path d="m3 14 4-8h10l4 8v6H3zM3 14h5l2 3h4l2-3h5"/></symbol>
+      <symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5h7l2 3h9v11zM3 11h18"/></symbol>
+      <symbol id="document" viewBox="0 0 24 24"><path d="M5 2h10l5 5v15H5zM14 2v6h6M8 12h9m-9 4h6"/></symbol>
+      <symbol id="check" viewBox="0 0 24 24"><path d="m12 2 8 4v6q0 6-8 10-8-4-8-10V6zM8 12l3 3 5-6"/></symbol>
+      <!-- Axonometric components share the same lighting and silhouette scale. -->
+      <symbol id="client-art" viewBox="0 0 80 80"><g stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="m9 16 46-8 10 5v39l-46 9-10-6z" fill="var(--mid)"/>
+        <path d="m9 16 10 5 46-8M19 21v40" fill="none"/>
+        <path d="m23 25 37-7v29l-37 7z" fill="var(--pale)"/>
+        <path d="m29 31 6 4-6 6m10 0 10-2" stroke-width="2.7" fill="none"/>
+        <path d="m33 59 9-2v7l11 4-21 4-11-5 12-3z" fill="var(--mid)"/></g></symbol>
+      <symbol id="server-art" viewBox="0 0 80 80"><g stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path id="rack" d="m9 21 37-13 24 11v12L33 44 9 33z" fill="var(--mid)"/>
+        <path d="m9 21 24 11 37-13-24-11z" fill="var(--pale)"/>
+        <path d="M33 32v12m6-8 14-5m7-2 4-1" fill="none"/>
+        <path d="m9 38 24 11 37-13v12L33 61 9 50z" fill="var(--mid)"/>
+        <path d="M33 49v12m6-8 14-5m7-2 4-1" fill="none"/>
+        <path d="m9 54 24 11 37-13v8L33 73 9 62z" fill="var(--wash)"/></g></symbol>
+      <symbol id="core-art" viewBox="0 0 80 80"><g stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="m7 45 32-16 34 16v8L41 70 7 53z" fill="var(--mid)"/>
+        <path d="m7 45 34 16 32-16M41 61v9" fill="none"/>
+        <path d="m14 26 26-13 26 12v20L40 59 14 46z" fill="var(--wash)"/>
+        <path d="m14 26 26 13 26-14M40 39v20" fill="none"/>
+        <path d="m23 25 17-8 16 8-16 9z" fill="var(--mid)"/>
+        <path d="m20 33 12 6m-12 0 12 6m14-4 13-7m-13 13 13-7" fill="none"/></g></symbol>
+      <symbol id="db-art" viewBox="0 0 80 80"><g stroke="currentColor" stroke-width="1.8">
+        <path d="M12 19c0-13 56-13 56 0v41c0 15-56 15-56 0z" fill="var(--wash)"/>
+        <ellipse cx="40" cy="19" rx="28" ry="10" fill="var(--mid)"/>
+        <path d="M12 33c0 14 56 14 56 0M12 47c0 14 56 14 56 0m-8-6v4m0 11v4" fill="none"/></g></symbol>
+    </defs>
+  </svg>
+  <header>
+    <div class="mast wrap">
+      <div class="brand"><svg class="icon" aria-hidden="true"><use href="#books"/></svg>dsh-library-mcp</div>
+      <nav aria-label="页内导航"><a href="#architecture">请求路径</a><a href="#pipeline">解析流水线</a><a href="#contract">核验约定</a></nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div><h1>本地文献库架构</h1><p>让 Agent 从检索结果回到 PDF 原页，核实每一句引文。</p></div>
+      <svg class="folio" viewBox="0 0 220 100" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+        <g stroke-width="1.4"><path d="m16 63 99-44 75 24-99 45z" fill="var(--mid)"/>
+        <path d="m16 56 99-44 75 24-99 45z" fill="var(--wash)"/>
+        <path d="m16 49 99-44 75 24-99 45z" fill="var(--surface)"/>
+        <path d="m39 47 38-17 12 4-38 17z" fill="var(--mid)"/>
+        <path d="m59 53 44-20m-36 22 44-20m-36 23 28-13m-5-20 19-8m-12 11 23-10"/>
+        <path d="m93 51 42-19 15 5-43 19z" fill="var(--wash)"/>
+        <path d="m129 47 24 10h22" stroke-dasharray="3 3"/><circle cx="187" cy="57" r="11" fill="var(--green)"/>
+        <path d="m182 57 4 4 7-9" stroke="var(--surface)" stroke-width="2"/></g>
+      </svg>
+    </div>
+    <div class="workspace">
+      <section class="map" id="architecture" aria-labelledby="map-title">
+        <div class="bar"><h2 id="map-title">请求路径</h2><div class="legend"><span><i></i>查询主线</span><span><i></i>可选服务</span></div></div>
+        <div class="board">
+          <div class="route">
+            <div class="station">
+              <button class="node" data-tip="Agent 或任意 MCP 客户端用 tools/call 发起请求，通过标准输入输出接收结果。">
+                <svg class="machine" aria-hidden="true"><use href="#client-art"/></svg><strong>MCP 客户端</strong><small>Agent / MCP client</small>
+              </button>
+              <svg class="wire" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><path d="M0 7h98m-6-4 6 4-6 4"/><path class="trail" d="M0 7h90"/></svg><span class="hop">stdio</span>
+            </div>
+            <div class="station">
+              <button class="node" data-tip="tools/knowledge_mcp.py 接收逐行 JSON-RPC 消息，把六种工具调用分派给对应函数。">
+                <svg class="machine" aria-hidden="true"><use href="#server-art"/></svg><strong>MCP 服务端</strong><small>tools/<wbr>knowledge_mcp.py</small>
+              </button>
+              <svg class="wire" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><path d="M0 7h98m-6-4 6 4-6 4"/><path class="trail" d="M0 7h90"/></svg><span class="hop tool-hop" id="active-tool">search</span>
+            </div>
+            <div class="station">
+              <button class="node" data-tip="tools/knowledge.py 检索页块、整理证据、读取单页，并在指定页上比对引文。">
+                <svg class="machine" aria-hidden="true"><use href="#core-art"/></svg><strong>查询引擎</strong><small>tools/<wbr>knowledge.py</small>
+              </button>
+              <svg class="wire" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><path d="M0 7h98m-6-4 6 4-6 4"/><path class="trail" d="M0 7h90"/></svg><span class="hop" id="operation">检索页块</span>
+            </div>
+            <div class="station">
+              <button class="node" data-tip="catalog/knowledge.sqlite3 保存 passages 全文索引（FTS5），可选的 vectors 表保存页块向量。">
+                <svg class="machine" aria-hidden="true"><use href="#db-art"/></svg><strong>SQLite 索引</strong><small>catalog/<wbr>knowledge.sqlite3<span class="storage">passages (FTS5) + vectors</span></small>
+              </button>
+            </div>
+          </div>
+          <div class="branch"><button class="node ml" data-tip="查询引擎通过 semantic.py 调用模型。混合检索在模型或向量不可用时返回 bm25。"><svg class="icon" aria-hidden="true"><use href="#chip"/></svg><strong>ml_service.py</strong><small>可选 · 8077</small></button><p class="models"><code>bge-m3</code> 向量编码 · <code>bge-reranker-v2-m3</code> 候选重排</p></div>
+        </div>
+        <p class="detail"><svg class="icon" aria-hidden="true"><use href="#info"/></svg><span id="map-detail" aria-live="polite">悬停、聚焦或点选节点，查看它在调用中的职责。</span></p>
+        <div class="toolbox"><b>MCP 工具</b><code>list_documents</code><code class="current">search</code><code>page</code><code>brief</code><code>verify</code><code>ingest</code></div>
+      </section>
+      <section class="walk" aria-labelledby="walk-title">
+        <div class="bar"><h2 id="walk-title">走读一次请求</h2><span class="counter" id="counter">01 / 04</span></div>
+        <div class="steps" role="group" aria-label="选择调用步骤"><button aria-current="step">search</button><button>brief</button><button>page</button><button>verify</button></div>
+        <div aria-live="polite" aria-atomic="true"><h3 id="step-title">找到相关页块</h3><p id="explanation">用关键词检索全库。从命中结果取出文档 ID，交给下一步。</p></div>
+        <dl class="sample"><dt>请求参数</dt><dd><pre id="request"></pre></dd><dt>返回字段节选</dt><dd><pre id="response"></pre></dd></dl>
+        <div class="controls"><small>虚构文档 · 离线示例</small><button class="next" id="advance"><span>下一步</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button></div>
+      </section>
+    </div>
+    <div class="lower">
+      <section id="pipeline" aria-labelledby="pipeline-title">
+        <h2 id="pipeline-title"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>解析流水线</h2>
+        <p>可选的后台任务。<code>ingest</code> 按 SHA-256 去重，将新 PDF 排入队列。</p>
+        <ol class="pipe">
+          <li><button class="pipe-node" data-tip="inbox/ 暂存待解析的 PDF。gb10_queue.py 取出任务，通过 SSH 交给 GPU 主机。"><svg class="icon" aria-hidden="true"><use href="#inbox"/></svg><strong>inbox/</strong><small>等待解析</small></button></li>
+          <li><button class="pipe-node" data-tip="GPU 主机上的 gb10_worker.py 调用 MinerU，提取分页正文、LaTeX 公式和图片。"><svg class="icon" aria-hidden="true"><use href="#chip"/></svg><strong>MinerU</strong><small>GPU 工作进程</small></button></li>
+          <li><button class="pipe-node" data-tip="队列校验传回的文件，在 store/&lt;ab&gt;/&lt;cd&gt;/&lt;sha256&gt;/ 保存原始 PDF、结构化页块、图片和 manifest.json。"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg><strong>store/</strong><small>按哈希归档</small></button></li>
+          <li><button class="pipe-node" data-tip="bookindex.py 在同一文档目录写入 INDEX.md，列出章节及页码，供读者在 PDF 页码与印刷页码间换算。"><svg class="icon" aria-hidden="true"><use href="#document"/></svg><strong>INDEX.md</strong><small>生成阅读索引</small></button></li>
+        </ol>
+        <p class="detail pipe-info"><span id="pipe-detail" aria-live="polite">文档保存在 <code>store/&lt;ab&gt;/&lt;cd&gt;/&lt;sha256&gt;/</code>。建库时从归档资料提取页块，写入 SQLite。</span></p>
+      </section>
+      <section id="contract" aria-labelledby="verify-title">
+        <h2 id="verify-title"><svg class="icon" aria-hidden="true"><use href="#check"/></svg>引文核验约定</h2>
+        <p><code>verify</code> 按 PDF 页码比对文本。只有 <code>exact</code> 可用于直接引用。</p>
+        <ul class="verdicts">
+          <li><code>exact</code><span>指定页匹配分数 ≥ 0.95。</span></li>
+          <li><code>partial</code><span>指定页部分匹配，分数 ≥ 0.50 且 &lt; 0.95。</span></li>
+          <li><code>moved</code><span>另一候选页匹配，按返回的页码重新核验。</span></li>
+          <li><code>missing</code><span>在所查页中未找到足够匹配的原文。</span></li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <script>
+    // These fixtures illustrate the MCP arguments and decoded result fields.
+    const documentId = "decafbad12345678";
+    const topic = "sample rate";
+    const quote = "The sample rate is 48 kHz.";
+    const steps = [
+      {
+        title: "找到相关页块", operation: "检索页块",
+        explanation: "用关键词检索全库。从命中结果取出文档 ID，交给下一步。",
+        request: {query: topic, mode: "bm25"},
+        response: {mode: "bm25", hits: [{document: documentId, pdf_page: 3}]}
+      },
+      {
+        title: "汇集小节证据", operation: "汇集证据",
+        explanation: "在命中文档内按主题选取最多三个相关小节，返回页码、正文、公式与图注。",
+        request: {document: documentId, topic},
+        response: {pages_read: [3], sections: [{section: "Methods", pages: [3]}]}
+      },
+      {
+        title: "读回原页", operation: "读取单页",
+        explanation: "沿证据包中的 PDF 页码取回有序页块，从正文中选择待引用的句子。",
+        request: {document: documentId, pdf_page: 3},
+        response: {pdf_page: 3, blocks: [{block: 1, text: quote}]}
+      },
+      {
+        title: "核实引文出处", operation: "比对引文",
+        explanation: "把原句和 PDF 页码一起提交。此例中的句子在指定页完整命中。",
+        request: {document: documentId, pdf_page: 3, quote},
+        response: {verdict: "exact", score: 1, pdf_page: 3, matched: quote}
+      }
+    ];
+    const byId = id => document.getElementById(id);
+    const buttons = [...document.querySelectorAll(".steps button")];
+    const advance = byId("advance");
+    let current = 0;
+
+    // Keep the array and object brackets together for a narrow reading pane.
+    function formatPayload(payload) {
+      return JSON.stringify(payload, null, 2)
+        .replace(/\[\n\s*\{/g, "[{")
+        .replace(/\}\n\s*\]/g, "}]")
+        .replace(/\[\n\s*(\d+)\n\s*\]/g, "[$1]");
+    }
+    function showStep(index) {
+      current = index;
+      const step = steps[index];
+      const tool = buttons[index].textContent;
+      buttons.forEach((button, i) => {
+        if (i === index) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+      });
+      document.querySelectorAll(".toolbox code").forEach(code =>
+        code.classList.toggle("current", code.textContent === tool));
+      byId("active-tool").textContent = tool;
+      byId("operation").textContent = step.operation;
+      byId("step-title").textContent = step.title;
+      byId("explanation").textContent = step.explanation;
+      byId("request").textContent = formatPayload(step.request);
+      byId("response").textContent = formatPayload(step.response);
+      byId("counter").textContent = "0" + (index + 1) + " / 04";
+      advance.querySelector("span").textContent = index === steps.length - 1 ? "重新走读" : "下一步";
+    }
+    buttons.forEach((button, i) => button.addEventListener("click", () => showStep(i)));
+    advance.addEventListener("click", () => showStep((current + 1) % steps.length));
+    showStep(0);
+
+    function bindDetails(selector, output) {
+      const detail = byId(output);
+      const initial = [...detail.childNodes].map(node => node.cloneNode(true));
+      let pinned = null;
+      let hovered = null;
+      let focused = null;
+      function update() {
+        const node = hovered || focused || pinned;
+        if (node) detail.textContent = node.dataset.tip;
+        else detail.replaceChildren(...initial);
+      }
+      document.querySelectorAll(selector).forEach(node => {
+        node.addEventListener("pointerenter", () => { hovered = node; update(); });
+        node.addEventListener("pointerleave", () => { hovered = null; update(); });
+        node.addEventListener("focus", () => { hovered = null; focused = node; update(); });
+        node.addEventListener("blur", () => { focused = null; update(); });
+        node.addEventListener("click", () => { pinned = node; update(); });
+      });
+    }
+    bindDetails(".node", "map-detail");
+    bindDetails(".pipe-node", "pipe-detail");
+  </script>
+</body>
+</html>
