@@ -9,12 +9,10 @@ import re
 import sqlite3
 import sys
 
-ROOT = Path(os.environ.get("LIBRARY_ROOT") or Path(__file__).resolve().parent.parent)
+SCRIPT_DIR = Path(__file__).resolve().parent.parent
 
 
-def env_file() -> dict:
-    """Read KEY=value pairs from $LIBRARY_CONFIG or <root>/library.env (optional)."""
-    path = Path(os.environ.get("LIBRARY_CONFIG") or (ROOT / "library.env"))
+def _read_env(path: Path) -> dict:
     values: dict = {}
     if path.is_file():
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -23,6 +21,28 @@ def env_file() -> dict:
                 continue
             key, _, value = line.partition("=")
             values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def _boot() -> dict:
+    """Settings known before the root is: $LIBRARY_CONFIG, then library.env beside the code."""
+    values = _read_env(Path(os.environ.get("LIBRARY_CONFIG") or (SCRIPT_DIR / "library.env")))
+    if os.environ.get("LIBRARY_CONFIG"):
+        values.update(_read_env(SCRIPT_DIR / "library.env"))
+    return values
+
+
+_BOOT = _boot()
+ROOT = Path(os.environ.get("LIBRARY_ROOT") or _BOOT.get("LIBRARY_ROOT") or SCRIPT_DIR)
+
+
+def env_file() -> dict:
+    """Read KEY=value pairs from $LIBRARY_CONFIG, <root>/library.env and library.env beside the code."""
+    values = dict(_read_env(SCRIPT_DIR / "library.env"))
+    values.update(_read_env(ROOT / "library.env"))
+    explicit = os.environ.get("LIBRARY_CONFIG")
+    if explicit:
+        values.update(_read_env(Path(explicit)))
     return values
 
 

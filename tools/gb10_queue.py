@@ -20,7 +20,7 @@ import uuid
 
 import knowledge
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = knowledge.ROOT
 INBOX = ROOT / "inbox"
 JOBS = ROOT / "catalog/gb10-queue"
 OUTPUT = knowledge.STORE
