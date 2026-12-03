@@ -24,9 +24,14 @@ are declared inline in `knowledge.py` (PEP 723), so `uv run` installs them on de
 ## 1 · Get the code
 
 ```bash
+ssh -T git@github.com          # expected: Hi <user>! You've successfully authenticated
 git clone git@github.com:xuliang5115/dsh-library-mcp.git
 cd dsh-library-mcp
 ```
+
+If the first line answers `Permission denied (publickey)`, the key is not registered for that account —
+add the **public** half under GitHub → Settings → SSH keys → **Authentication key** (not Signing key).
+An encrypted private key needs an agent to sign; a passphrase-less ed25519 key is simpler for a build box.
 
 Copying a folder works the same. Keep the checkout and the library **separate**: the checkout is code, the
 library is data, and only the library needs backing up.
