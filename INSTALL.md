@@ -1,103 +1,86 @@
-# Install
+# 安装
 
-Written so an agent can follow it without guessing. Every step has a check; if a check fails, stop at the
-troubleshooting table instead of inventing a workaround.
+写给 Agent 照着做，每一步都有检查点。检查不通过就查末尾的排错表，不要自己发明绕路。
 
-You end up with: a `library root` folder holding your PDFs plus one SQLite index, an MCP server that
-answers six tools over stdio, and a client (DeepSeek Harness or any MCP client) that can call it.
+装完会有三样东西：一个装 PDF 和索引的库目录、一个用 stdio 提供六个工具的 MCP 服务、一个能调它的客户端。
 
-## 0 · Requirements
+## 0 · 依赖
 
-| Need | Why | Check |
+| 需要 | 为什么 | 怎么查 |
 |---|---|---|
-| Python 3.10+ **or** [uv](https://docs.astral.sh/uv/) | runs the tools; `uv` also fetches the interpreter | `python --version` / `uv --version` |
-| A folder for the library | PDFs, parsed text, the index | — |
-| *(optional)* a GPU box for parsing | MinerU turns PDFs into page blocks | only if you ingest PDFs |
-| *(optional)* 4.4 GB VRAM or CPU | bge-m3 + reranker for semantic search | only for `--mode vector` |
-| *(optional)* DeepSeek Harness | one-click bundle, or use any MCP client | — |
+| Python 3.10+ **或** [uv](https://docs.astral.sh/uv/) | 跑工具，uv 还会顺带取解释器 | `python --version` / `uv --version` |
+| 一个库目录 | 放 PDF、解析产物和索引 | — |
+| 可选的 GPU 机器 | MinerU 把 PDF 变成页块 | 只有要投递 PDF 时才需要 |
+| 可选的 4.4 GB 显存或 CPU | bge-m3 与重排模型 | 只有要语义检索时才需要 |
+| 可选的 DeepSeek Harness | 一键 bundle，也可以换任意 MCP 客户端 | — |
 
-Everything else is the standard library. `numpy` is needed for vectors, `pymupdf` for page geometry; both
-are declared inline in `knowledge.py` (PEP 723), so `uv run` installs them on demand.
+其余都是标准库。向量要 `numpy`，页几何要 `pymupdf`，两者在 `knowledge.py` 里用 PEP 723 声明，`uv run` 会按需装。
 
-## 1 · Get the code
+## 1 · 取代码
 
 ```bash
-ssh -T git@github.com          # expected: Hi <user>! You've successfully authenticated
+ssh -T git@github.com          # 期望回 Hi <user>! You've successfully authenticated
 git clone git@github.com:xuliang5115/dsh-library-mcp.git
 cd dsh-library-mcp
 ```
 
-If the first line answers `Permission denied (publickey)`, the key is not registered for that account —
-add the **public** half under GitHub → Settings → SSH keys → **Authentication key** (not Signing key).
-An encrypted private key needs an agent to sign; a passphrase-less ed25519 key is simpler for a build box.
+第一行若回 `Permission denied (publickey)`，说明这把钥匙没登记在这个账号下：把**公钥**加到 GitHub → Settings → SSH keys → **Authentication key**，不是 Signing key。加密私钥需要 agent 代签，构建机上用无口令的 ed25519 更省事。
 
-Copying a folder works the same. Keep the checkout and the library **separate**: the checkout is code, the
-library is data, and only the library needs backing up.
+直接拷目录也一样。**代码和库要分开**：仓库是代码，库是数据，只有库需要备份。
 
-## 2 · Configure once
+## 2 · 配一次
 
-Create `library.env` beside `tools/` (it is git-ignored):
+在 `tools/` 旁建 `library.env`，该文件不进 git：
 
 ```ini
 LIBRARY_ROOT=/path/to/library
 LIBRARY_DB=/path/to/library/catalog/knowledge.sqlite3
-LIBRARY_SOURCE=/path/to/pdfs            # scanned for "not yet in the library"
-LIBRARY_ML_URLS=http://127.0.0.1:8077   # optional, comma separated
+LIBRARY_SOURCE=/path/to/pdfs            # 统计"还没入库"时扫描这里
+LIBRARY_ML_URLS=http://127.0.0.1:8077   # 可选，逗号分隔
 ```
 
-Environment variables win over this file; `$LIBRARY_CONFIG` may point at another file. Paths are optional —
-the defaults are the repository itself. `tools/library.env.example` lists every key.
+环境变量优先于这个文件，`$LIBRARY_CONFIG` 可以指向别处。路径都可以不写，默认就是仓库自己。全部键见 `tools/library.env.example`。
 
 ```powershell
-# Windows equivalent
+# Windows
 Copy-Item tools\library.env.example library.env
 notepad library.env
 ```
 
-## 3 · Build the index
+## 3 · 建索引
 
 ```bash
 uv run tools/knowledge.py rebuild
 uv run tools/knowledge.py doctor
 ```
 
-Expected from `doctor`: `database_exists: true`, `coverage.documents` equal to the number of documents you
-have, `search_mode: bm25` until the model service is up. With plain Python:
-`python -X utf8 -B tools/knowledge.py rebuild`.
+`doctor` 应给出 `database_exists: true`、`coverage.documents` 等于你的文档数、`search_mode: bm25`，模型服务起来后才会变 `hybrid`。用现成 Python 时换成 `python -X utf8 -B tools/knowledge.py rebuild`。
 
-## 4 · Add documents
+## 4 · 加文献
 
 ```bash
-uv run tools/ingest.py ~/papers --dry-run     # what would happen
-uv run tools/ingest.py ~/papers               # hash, copy to inbox/, queue
+uv run tools/ingest.py ~/papers --dry-run     # 先看会做什么
+uv run tools/ingest.py ~/papers               # 算 SHA-256、复制进 inbox/、入队
 ```
 
-`ingest` skips anything already parsed or already registered (by SHA-256). Parsing itself is the optional
-pipeline in [docs/pipeline.md](docs/pipeline.md): a worker on a GPU box turns `inbox/*.pdf` into
-`store/<ab>/<cd>/<sha256>/` with `markdown.md`, `structured_content.json` and `images/`. Without that
-pipeline you can put hand-written `store/<ab>/<cd>/<sha>/structured_content.json` files in place and
-`rebuild` will index them.
+`ingest` 会跳过已解析或已登记的文件。解析本身是可选的流水线，见 [docs/pipeline.md](docs/pipeline.md)：GPU 上的 worker 把 `inbox/*.pdf` 变成 `store/<ab>/<cd>/<sha256>/`，里面是 `markdown.md`、`structured_content.json` 和 `images/`。没有流水线也可以手写这几个文件，`rebuild` 一样能索引。
 
-## 5 · Optional: semantic search
+## 5 · 可选：语义检索
 
 ```bash
-uv run tools/fetch_models.py     # bge-m3 + bge-reranker-v2-m3 from ModelScope, ~4.4 GB
-uv run tools/ml_service.py       # FastAPI on :8077, fp16
-uv run tools/knowledge.py embed  # one vector per text block
-uv run tools/knowledge.py doctor # search_mode should now say hybrid
+uv run tools/fetch_models.py     # 从 ModelScope 下 bge-m3 与 bge-reranker-v2-m3，约 4.4 GB
+uv run tools/ml_service.py       # FastAPI，:8077，fp16
+uv run tools/knowledge.py embed  # 每个文本块一条向量
+uv run tools/knowledge.py doctor # search_mode 应变 hybrid
 ```
 
-On a machine without `torch`, run the service on another box and point `LIBRARY_ML_URLS` at it. When it is
-unreachable the client silently falls back to BM25 and reports `mode: "bm25"`.
+机器上没有 `torch` 时，把服务跑在另一台机器上，用 `LIBRARY_ML_URLS` 指过去。服务不可达时客户端自动退回 BM25，并在 `mode` 里写 `bm25`。
 
-## 6 · Connect a client
+## 6 · 接客户端
 
-**Prerequisite plugins.** Nothing is strictly required. With DeepSeek Harness the MCP client is built in;
-the only optional add-on is `dsh-mcp-tools` (a settings-page manager: toggles servers and tools, tests a
-connection before saving). Install it from the plugin marketplace in the app, or
-`dshm_install id=dsh-mcp-tools`. With any other client there is nothing to install: it speaks plain stdio.
+**前置插件。** 严格来说没有必须装的。DeepSeek Harness 自带 MCP 客户端；唯一可选的附加是 `dsh-mcp-tools`，它在设置页管理服务器与工具、保存前能测连接。可在应用的市场里装，或 `dshm_install id=dsh-mcp-tools`。其他客户端什么都不用装，直接说 stdio。
 
-**Any MCP client (stdio).** Six tools, no HTTP server:
+**任意 MCP 客户端：**
 
 ```json
 {
@@ -112,43 +95,39 @@ connection before saving). Install it from the plugin marketplace in the app, or
 }
 ```
 
-**DeepSeek Harness.** Render this machine's config, then install the bundle:
+**DeepSeek Harness：** 先渲染本机配置，再装 bundle。
 
 ```powershell
 pwsh -File tools/install-library-mcp.ps1
 # plugin_manager action=install_bundle target="file:<checkout>/dsh/library-mcp"
 ```
 
-**DeepSeek Harness with `dsh-mcp-tools`.** Settings → MCP → Add server → transport `stdio`:
-command `uv`, arguments `run --quiet --directory <checkout> tools/knowledge_mcp.py`, working directory
-empty, or press *Test connection* before saving — it should report six tools.
+**DeepSeek Harness 配 `dsh-mcp-tools`：** 设置 → MCP → 添加服务器 → 传输 `stdio`，命令 `uv`，参数 `run --quiet --directory <checkout> tools/knowledge_mcp.py`，工作目录留空。保存前点「测试连接」，应报六个工具。
 
-## 7 · Verify
+## 7 · 验收
 
-| Check | Expected |
+| 检查 | 期望 |
 |---|---|
-| `doctor` | `database_exists true`, coverage numbers, mode |
-| MCP `list_documents` | every document plus `coverage.pdfs_on_disk` |
-| MCP `search "some topic"` | `mode` plus page blocks with `pdf_page` |
-| MCP `verify` on a sentence you know | `exact` with the right page |
-| MCP `page` on that page | text and LaTeX from the page |
+| `doctor` | `database_exists true`，coverage 数字对得上，模式正确 |
+| MCP `list_documents` | 每篇文档，外加 `coverage.pdfs_on_disk` |
+| MCP `search "某主题"` | 带 `mode` 的页块，含 `pdf_page` |
+| 对一句你确定存在的原话调 `verify` | `exact`，页码正确 |
+| 对同一页调 `page` | 该页正文与 LaTeX |
 
-A citation is only trustworthy when `verify` says `exact`. `partial` and `moved` tell you the quote or the
-page was wrong; `missing` means the sentence is not in the library.
+只有 `verify` 判 `exact` 的引文才可信。`partial` 与 `moved` 说明引文或页码不对，`missing` 说明这句不在库里。
 
-## 8 · Troubleshooting
+## 8 · 排错
 
-| Symptom | Cause | Fix |
+| 现象 | 原因 | 处理 |
 |---|---|---|
-| `doctor` says `database_exists false` | `LIBRARY_ROOT`/`LIBRARY_DB` wrong | fix `library.env`, rerun `rebuild` |
-| `mode: "bm25"` forever | no vectors, or service down | `embed`, or start `ml_service.py` |
-| MCP client shows 0 tools | server exited on start | run the command by hand; check stderr |
-| First `uv run` takes ~40 s | interpreter and wheels downloading | warm it up once, then connect |
-| `verify` returns `partial` | quote differs from stored text | quote the sentence as printed, or use `search` |
-| ingest says `already-parsed` but you want it again | SHA-256 match | remove that `store/<…>` folder, then ingest |
-| Chinese text looks garbled in `page` | source PDF font encoding | `tools/textrepair.py report/apply` |
+| `doctor` 报 `database_exists false` | `LIBRARY_ROOT` / `LIBRARY_DB` 不对 | 改 `library.env` 后重跑 `rebuild` |
+| `mode` 一直是 `bm25` | 没有向量，或服务没起 | `embed`，或启动 `ml_service.py` |
+| 客户端显示 0 个工具 | 服务启动即退出 | 手动跑那条命令看 stderr |
+| 第一次 `uv run` 要等约 40 秒 | 在下解释器和轮子 | 先跑一次预热，再接客户端 |
+| `verify` 返回 `partial` | 引文与库内文本不一致 | 按原文逐字引，或先用 `search` |
+| 想重新入一篇但报 `already-parsed` | SHA-256 命中 | 删掉对应的 `store/<…>` 再投 |
+| `page` 里中文乱码 | 源 PDF 字体编码问题 | `tools/textrepair.py report/apply` |
 
-## 9 · Uninstall
+## 9 · 卸载
 
-Remove the client entry, then delete the checkout. The library folder is self-contained: deleting it
-removes the index and the parsed text; your original PDFs are untouched.
+从客户端删掉那条配置，再删代码目录。库目录是自包含的：删掉它就删掉了索引和解析产物，原始 PDF 不受影响。
