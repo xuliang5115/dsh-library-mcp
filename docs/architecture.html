@@ -118,6 +118,10 @@
     .pipe strong { display: block; font: 600 15px var(--mono); }
     .pipe small { display: block; font-size: 13px; color: var(--muted); }
     .pipe-info { background: var(--field); margin-top: 14px; padding: 9px 12px; overflow-wrap: anywhere; border-left: 2px solid var(--rule); }
+    .roles { list-style: none; padding: 0; margin: 12px 0 0; }
+    .roles li { display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13.5px; }
+    .roles b { font-weight: 600; }
+    .roles span { color: var(--muted); }
     .verdicts { list-style: none; padding: 0; }
     .verdicts li { display: grid; grid-template-columns: 76px 1fr; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); font-size: 14px; }
     .verdicts code { font-weight: 600; }
@@ -273,6 +277,11 @@
           <li><button class="pipe-node" data-tip="bookindex.py 在同一文档目录写入 INDEX.md，列出章节及页码，供读者在 PDF 页码与印刷页码间换算。"><svg class="icon" aria-hidden="true"><use href="#document"/></svg><strong>INDEX.md</strong><small>生成阅读索引</small></button></li>
         </ol>
         <p class="detail pipe-info"><span id="pipe-detail" aria-live="polite">文档保存在 <code>store/&lt;ab&gt;/&lt;cd&gt;/&lt;sha256&gt;/</code>。建库时从归档资料提取页块，写入 SQLite。</span></p>
+        <ul class="roles">
+          <li><b>投递端</b><span>任何装着 Python 3.10+ 的机器，本机是 Windows。队列只做三件事：盯 <code>inbox/</code>、算 SHA-256、上传。解析在别处跑，它不占 CPU。</span></li>
+          <li><b>解析端</b><span>一台常开的 Linux 或 macOS，装 MinerU 的 venv 与模型，用 <code>LIBRARY_MINERU_PYTHON</code> 指过去。示例是 GB10（DGX Spark）：约 120 GB 统一内存、aarch64、Ubuntu 24.04，813 页的书 basic 档约 39 分钟。</span></li>
+          <li><b>只有一台</b><span>把解析端装在同一台 Linux 上（或 WSL），设 <code>LIBRARY_GB10_SSH=local</code>，队列直接调本地 worker，不经过 SSH。Windows 原生不行：worker 用 <code>fcntl</code> 串行化任务。</span></li>
+        </ul>
       </section>
       <section id="contract" aria-labelledby="verify-title">
         <h2 id="verify-title"><svg class="icon" aria-hidden="true"><use href="#check"/></svg>引文核验约定</h2>

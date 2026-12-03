@@ -184,6 +184,21 @@ uv run --python 3.11 tools/gb10_queue.py run
 | `LIBRARY_PYTHON` | DeepSeek Harness 安装脚本写进 bundle 的解释器路径。 |
 | `LIBRARY_MINERU_PYTHON` | 解析端 venv 的解释器，默认 `~/mineru-venv/bin/python`。 |
 | `LIBRARY_ML_PORT` | 模型服务端口，默认 8077。 |
+| `LIBRARY_WORK_ROOT` | 单机解析时 worker 的工作目录，默认 `catalog/gb10-queue/worker`。 |
+
+### 分工与配置要求
+
+解析是慢活，跟检索分开跑。三个角色可以在同一台机器上，也可以拆开。
+
+| 角色 | 要求 | 本机例子 |
+| --- | --- | --- |
+| 投递端 | Python 3.10+、`ssh` 与 `scp`、库根目录可写。只负责盯 `inbox/`、算 SHA-256、上传和校验，解析期间不占 CPU。 | Windows 笔记本，登录任务常驻 |
+| 解析端 | Linux 或 macOS（worker 用 `fcntl` 串行化任务），MinerU 的 venv 与模型，用 `LIBRARY_MINERU_PYTHON` 指过去；首次解析要下载模型，预留几 GB。 | GB10（DGX Spark）：约 120 GB 统一内存、aarch64、Ubuntu 24.04；813 页的书 basic 档约 39 分钟 |
+| 模型服务 | 可选。有 CUDA 的 GPU，bge-m3 与重排模型 fp16 合计约 5 GB 显存（torch 2.6 以上）；纯 CPU 能跑但慢。 | 同一台 GB10，监听 8077 |
+
+只有一台机器时，把解析端装在同一台 Linux 上（或 WSL），设 `LIBRARY_GB10_SSH=local`，队列直接调本地 worker，不经过 SSH。Windows 原生不能当解析端：worker 依赖 `fcntl`。
+
+### 开启语义检索
 
 要开语义检索：在模型主机上用 `tools/fetch_models.py` 下权重，在装了 PyTorch、Transformers、FastAPI、Uvicorn 的环境里跑 `tools/ml_service.py` 并保持在线，然后在库主机上建向量。
 

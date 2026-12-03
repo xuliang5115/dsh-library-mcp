@@ -12,8 +12,10 @@ except ImportError:  # pragma: no cover
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import sqlite3
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import time
 import uuid
@@ -27,6 +29,9 @@ OUTPUT = knowledge.STORE
 SUFFIXES = {".pdf"}
 REMOTE = knowledge.setting("LIBRARY_GB10_SSH", "")
 REMOTE_ROOT = knowledge.setting("LIBRARY_REMOTE_ROOT", "papers/gb10-inbox")
+LOCAL = REMOTE.strip().lower() in ("", "local", "none")
+WORK_ROOT = Path(knowledge.setting("LIBRARY_WORK_ROOT") or (JOBS / "worker"))
+WORKER = Path(__file__).with_name("gb10_worker.py")
 SSH_DIR = Path(knowledge.setting("LIBRARY_SSH_DIR", str(Path.home() / ".ssh")))
 SSH_KEY = Path(knowledge.setting("LIBRARY_SSH_KEY", str(SSH_DIR / "id_ed25519")))
 SSH_KNOWN = Path(knowledge.setting("LIBRARY_SSH_KNOWN_HOSTS", str(SSH_DIR / "known_hosts")))
@@ -71,7 +76,22 @@ def worker(command, sha, suffix, attempt):
     # No submitted file names enter the remote shell.
     if suffix not in SUFFIXES or not re.fullmatch("[0-9a-f]{64}",sha) or not re.fullmatch("[0-9a-f]{32}",attempt):
         raise ValueError("Invalid GB10 job")
-    return json.loads(invoke("ssh", REMOTE, f"python3 {REMOTE_ROOT}/gb10_worker.py {command} {sha} {suffix} {attempt}"))
+    if not LOCAL:
+        return json.loads(invoke("ssh", REMOTE, f"python3 {REMOTE_ROOT}/gb10_worker.py {command} {sha} {suffix} {attempt}"))
+    if os.name != "posix":
+        raise ParserError("Parsing on this machine needs POSIX: the worker serialises jobs with fcntl. "
+                          "Point LIBRARY_GB10_SSH at a Linux host, or run the library on that host.")
+    python = knowledge.setting("LIBRARY_MINERU_PYTHON") or sys.executable
+    env = {**os.environ, "LIBRARY_WORK_ROOT": str(WORK_ROOT)}
+    try:
+        p = subprocess.run([python, str(WORKER), command, sha, suffix, attempt], env=env,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise TransportError(str(exc)) from exc
+    if p.returncode:
+        raise TransportError((p.stderr.strip() or p.stdout.strip() or str(p.returncode))[-650:])
+    return json.loads(p.stdout)
 
 def validate(folder, sha):
     manifest = read(folder / "manifest.json")
@@ -98,7 +118,12 @@ def parse_file(source, destination, sha=None, attempt=None):
     suffix = source.suffix.lower()
     attempt = attempt or uuid.uuid4().hex
     if not worker("probe", sha, suffix, attempt)["has_source"]:
-        invoke("scp", str(source), f"{REMOTE}:{REMOTE_ROOT}/jobs/{sha}/upload-{attempt}")
+        if LOCAL:
+            upload = WORK_ROOT / "jobs" / sha / f"upload-{attempt}"
+            upload.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, upload)
+        else:
+            invoke("scp", str(source), f"{REMOTE}:{REMOTE_ROOT}/jobs/{sha}/upload-{attempt}")
         worker("commit", sha, suffix, attempt)
     remote = worker("kick", sha, suffix, attempt)
     while remote["state"] == "running":
@@ -111,7 +136,10 @@ def parse_file(source, destination, sha=None, attempt=None):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="."+destination.name+"-", dir=destination.parent) as tmp:
         work = Path(tmp)
-        invoke("scp", "-r", f"{REMOTE}:{REMOTE_ROOT}/jobs/{sha}/result", str(work))
+        if LOCAL:
+            shutil.copytree(WORK_ROOT / "jobs" / sha / "result", work / "result")
+        else:
+            invoke("scp", "-r", f"{REMOTE}:{REMOTE_ROOT}/jobs/{sha}/result", str(work))
         result = work / "result"
         manifest = validate(result, sha)
         try:

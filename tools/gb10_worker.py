@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get("LIBRARY_WORK_ROOT") or Path(__file__).resolve().parent)
 VENV = Path(os.environ.get("LIBRARY_MINERU_PYTHON") or (Path.home() / "mineru-venv/bin/python"))
 
 def digest(path):

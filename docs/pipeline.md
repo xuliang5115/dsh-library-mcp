@@ -40,6 +40,25 @@ Transport settings come from `LIBRARY_GB10_SSH`, `LIBRARY_SSH_KEY`, `LIBRARY_SSH
 `LIBRARY_REMOTE_ROOT`. The remote side is `tools/gb10_worker.py`, which calls MinerU in a per-job
 directory and writes the files listed above.
 
+## Who runs what
+
+Two machines is the comfortable setup: the queue and the index stay on the machine you read from, and the
+slow work happens on a box that is always on.
+
+| Role | Runs | Needs |
+| --- | --- | --- |
+| Sender | `gb10_queue.py watch`, `ingest`, `knowledge.py` | Python 3.10+, `ssh` and `scp`, write access to the library root. Any OS. |
+| Parser | `gb10_worker.py` + MinerU | Linux or macOS (`fcntl`), a venv with MinerU, model weights, `LIBRARY_MINERU_PYTHON` pointing at it. |
+| Index | `knowledge.py rebuild/embed`, `bookindex.py` | The library root; `numpy` for vectors, `pymupdf` for page geometry. |
+
+This project's reference parser is a GB10 (DGX Spark, about 120 GB of unified memory, aarch64): an
+813-page book takes roughly 39 minutes in MinerU's basic tier, and embedding can share the same GPU.
+
+One machine also works. Set `LIBRARY_GB10_SSH=local` and the queue runs `gb10_worker.py` in place,
+skipping SSH entirely; the worker keeps its jobs under `LIBRARY_WORK_ROOT` (default
+`catalog/gb10-queue/worker`). That machine still has to be POSIX — the worker serialises jobs with
+`fcntl`, so a native Windows host cannot be the parser.
+
 ## Parsed-text quality
 
 Two classes of damage are common in MinerU output for books produced with TeX fonts:
