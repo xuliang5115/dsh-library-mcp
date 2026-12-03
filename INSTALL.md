@@ -24,7 +24,7 @@ are declared inline in `knowledge.py` (PEP 723), so `uv run` installs them on de
 ## 1 · Get the code
 
 ```bash
-git clone https://github.com/xuliang5115/dsh-library-mcp.git
+git clone git@github.com:xuliang5115/dsh-library-mcp.git
 cd dsh-library-mcp
 ```
 
