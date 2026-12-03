@@ -89,6 +89,11 @@ unreachable the client silently falls back to BM25 and reports `mode: "bm25"`.
 
 ## 6 · Connect a client
 
+**Prerequisite plugins.** Nothing is strictly required. With DeepSeek Harness the MCP client is built in;
+the only optional add-on is `dsh-mcp-tools` (a settings-page manager: toggles servers and tools, tests a
+connection before saving). Install it from the plugin marketplace in the app, or
+`dshm_install id=dsh-mcp-tools`. With any other client there is nothing to install: it speaks plain stdio.
+
 **Any MCP client (stdio).** Six tools, no HTTP server:
 
 ```json

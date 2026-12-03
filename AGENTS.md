@@ -32,6 +32,9 @@ Architecture: [docs/architecture.png](docs/architecture.png).
    `search_mode: hybrid`; if it still says `bm25`, say so plainly instead of claiming success.
 7. **Wire the client.** DeepSeek Harness: `pwsh -File tools/install-library-mcp.ps1` and install the
    rendered bundle. Any other MCP client: paste the `mcpServers` block from [INSTALL.md](INSTALL.md#6--connect-a-client).
+   No prerequisite plugin is required — the MCP client is built into DeepSeek Harness and any other client
+   speaks stdio directly. Offer `dsh-mcp-tools` (marketplace, id `dsh-mcp-tools`) only if the user wants a
+   settings-page manager with per-tool toggles and a pre-save connection test.
 8. **Verify, then report.** Call `list_documents` through the client and require `coverage` in the answer.
    Call `verify` on one sentence you know exists. Report the numbers you actually saw.
 
