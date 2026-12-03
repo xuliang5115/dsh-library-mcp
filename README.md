@@ -49,6 +49,13 @@
 
 [打开交互式架构图，逐步查看一次检索与引文核验](docs/architecture.html)（下载后可离线打开）。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-preview-dark.png">
+  <img src="docs/architecture-preview-light.png" alt="交互式架构图预览：请求路径、四步走读、解析流水线与引文核验约定" width="100%">
+</picture>
+
+<sub>上面两张是按深色、浅色配色各截一次的预览；完整页面里导线会随请求流动，四个步骤可逐个点开看请求与返回。</sub>
+
 | 组件 | 职责 |
 | --- | --- |
 | MCP 服务 | `tools/knowledge_mcp.py` 通过标准输入输出（stdio）提供六个工具。客户端既能查询已建好的库，也能投递新 PDF。 |
