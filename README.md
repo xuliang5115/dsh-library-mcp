@@ -47,12 +47,25 @@
 
 [打开交互式架构图](docs/architecture.html)，看一次检索到核验的全过程。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-preview-dark.png">
-  <img src="docs/architecture-preview-light.png" alt="交互式架构图预览：请求路径、四步走读、解析流水线与引文核验" width="100%">
-</picture>
+<p align="center">
+  <img src="docs/architecture-flow.svg" alt="请求从 MCP 客户端流向 MCP 服务、检索层和页块索引；下方是解析流水线，inbox 经 GPU worker 变成 store 里的页块与 INDEX.md" width="100%">
+</p>
 
-<sub>深色、浅色各一张。打开交互页后，导线随请求流动，四个步骤可以逐个点开。</sub>
+<sub>实线是调用路径，虚线是数据与文件；小圆点是沿导线走的请求。系统开了「减少动态效果」时不动。</sub>
+
+<details>
+<summary>交互页截图（深色 / 浅色）</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-preview-dark.png">
+    <img src="docs/architecture-preview-light.png" alt="交互式架构图预览：请求路径、四步走读、解析流水线与引文核验" width="100%">
+  </picture>
+</p>
+
+打开交互页后，导线随请求流动，四个步骤可以逐个点开。
+
+</details>
 
 | 组件 | 职责 |
 | --- | --- |

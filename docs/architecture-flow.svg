@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 430" width="980" height="430" role="img" aria-labelledby="title desc">
+  <title id="title">dsh-library-mcp 请求路径</title>
+  <desc id="desc">客户端通过 stdio 调用 MCP 服务，knowledge.py 查询 SQLite 页块索引；可选的语义服务提供向量与重排；解析流水线把 inbox 里的 PDF 变成 store 里的页块与 INDEX.md。</desc>
+  <style>
+    :root {
+      --paper: #f7f8f6; --surface: #ffffff; --ink: #1b302b; --muted: #53675f;
+      --rule: #cdd8d2; --green: #17694f; --wash: #dceee2; --copper: #92512c;
+      --mono: "IBM Plex Mono", Consolas, "SFMono-Regular", monospace;
+      --sans: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #15201d; --surface: #1b2924; --ink: #e1eee6; --muted: #b0c2b7;
+        --rule: #42554b; --green: #9edab5; --wash: #2b4c3a; --copper: #e4ac85;
+      }
+    }
+    .bg { fill: var(--paper); }
+    .box { fill: var(--surface); stroke: var(--rule); stroke-width: 1.4; }
+    .box-main { stroke: var(--green); }
+    .label { fill: var(--ink); font: 600 15px var(--sans); }
+    .id { fill: var(--muted); font: 12px var(--mono); }
+    .hint { fill: var(--muted); font: 12px var(--sans); }
+    .wire { fill: none; stroke: var(--green); stroke-width: 1.6; }
+    .wire-data { stroke: var(--muted); stroke-dasharray: 5 6; stroke-width: 1.4; }
+    .trail { fill: none; stroke: var(--green); stroke-width: 2.6; stroke-dasharray: 4 12; animation: flow 1.5s linear infinite; }
+    .trail-slow { animation-duration: 2.2s; }
+    .packet { fill: var(--green); }
+    .arrow { fill: var(--green); }
+    .arrow-data { fill: var(--muted); }
+    .db-top { fill: var(--wash); stroke: var(--green); stroke-width: 1.4; }
+    .db-body { fill: var(--surface); stroke: var(--green); stroke-width: 1.4; }
+    .pulse { animation: pulse 2.4s ease-in-out infinite; }
+    @keyframes flow { to { stroke-dashoffset: -32; } }
+    @keyframes pulse { 0%, 100% { opacity: .25; } 50% { opacity: .85; } }
+    @media (prefers-reduced-motion: reduce) {
+      .trail { animation: none; }
+      .pulse { animation: none; opacity: .5; }
+      .packet { display: none; }
+    }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="980" height="430" rx="14"/>
+
+  <!-- row 1: request path -->
+  <g>
+    <!-- client -->
+    <rect class="box" x="34" y="66" width="150" height="66" rx="12"/>
+    <text class="label" x="109" y="95" text-anchor="middle">MCP 客户端</text>
+    <text class="id" x="109" y="115" text-anchor="middle">Agent / CLI</text>
+
+    <!-- mcp server -->
+    <rect class="box box-main" x="250" y="66" width="176" height="66" rx="10"/>
+    <text class="label" x="338" y="95" text-anchor="middle">MCP 服务</text>
+    <text class="id" x="338" y="115" text-anchor="middle">knowledge_mcp.py</text>
+
+    <!-- knowledge -->
+    <rect class="box box-main" x="492" y="66" width="196" height="66" rx="10"/>
+    <text class="label" x="590" y="95" text-anchor="middle">检索层</text>
+    <text class="id" x="590" y="115" text-anchor="middle">knowledge.py</text>
+
+    <!-- sqlite -->
+    <path class="db-top" d="M748 78a60 12 0 0 0 120 0"/>
+    <path class="db-body" d="M748 78v54a60 12 0 0 0 120 0V78"/>
+    <ellipse class="db-top" cx="808" cy="78" rx="60" ry="12"/>
+    <text class="label" x="808" y="104" text-anchor="middle">SQLite 索引</text>
+    <text class="id" x="808" y="122" text-anchor="middle">FTS5 + vectors</text>
+
+    <!-- edges -->
+    <path id="e1" class="wire" d="M184 99h62"/>
+    <path class="trail" d="M184 99h62"/>
+    <path class="arrow" d="M246 95l8 4-8 4z"/>
+    <circle class="packet" r="3.4"><animateMotion dur="1.5s" repeatCount="indefinite" path="M184 99h62"/></circle>
+    <text class="hint" x="216" y="88" text-anchor="middle">stdio</text>
+
+    <path id="e2" class="wire" d="M426 99h62"/>
+    <path class="trail" d="M426 99h62"/>
+    <path class="arrow" d="M488 95l8 4-8 4z"/>
+    <circle class="packet" r="3.4"><animateMotion dur="1.5s" begin="0.35s" repeatCount="indefinite" path="M426 99h62"/></circle>
+    <text class="hint" x="457" y="88" text-anchor="middle">六工具</text>
+
+    <path id="e3" class="wire wire-data" d="M688 99h56"/>
+    <path class="trail" d="M688 99h56"/>
+    <path class="arrow arrow-data" d="M744 95l8 4-8 4z"/>
+    <circle class="packet" r="3" fill="var(--muted)"><animateMotion dur="1.5s" begin="0.7s" repeatCount="indefinite" path="M688 99h56"/></circle>
+    <text class="hint" x="716" y="88" text-anchor="middle">页块</text>
+
+    <!-- optional semantic service -->
+    <rect class="box" x="492" y="176" width="196" height="54" rx="10" stroke-dasharray="6 5"/>
+    <text class="label" x="590" y="199" text-anchor="middle">语义服务</text>
+    <text class="id" x="590" y="217" text-anchor="middle">ml_service.py :8077</text>
+    <path class="wire wire-data" d="M590 176v-40" stroke-dasharray="5 6"/>
+    <path class="arrow arrow-data" d="M586 142l4-8 4 8z"/>
+    <text class="hint" x="646" y="164">embed · rerank</text>
+  </g>
+
+  <!-- divider -->
+  <line x1="34" y1="258" x2="946" y2="258" stroke="var(--rule)" stroke-width="1"/>
+
+  <!-- row 2: parsing pipeline -->
+  <g>
+    <text class="hint" x="34" y="284">解析流水线，可选</text>
+
+    <rect class="box" x="34" y="300" width="140" height="58" rx="10"/>
+    <text class="label" x="104" y="325" text-anchor="middle">inbox/</text>
+    <text class="id" x="104" y="343" text-anchor="middle">待解析 PDF</text>
+
+    <rect class="box" x="248" y="300" width="160" height="58" rx="10"/>
+    <text class="label" x="328" y="325" text-anchor="middle">GPU worker</text>
+    <text class="id" x="328" y="343" text-anchor="middle">MinerU</text>
+
+    <rect class="box" x="482" y="300" width="196" height="58" rx="10"/>
+    <text class="label" x="580" y="325" text-anchor="middle">store/</text>
+    <text class="id" x="580" y="343" text-anchor="middle">markdown · blocks · images</text>
+
+    <rect class="box" x="752" y="300" width="160" height="58" rx="10"/>
+    <text class="label" x="832" y="325" text-anchor="middle">INDEX.md</text>
+    <text class="id" x="832" y="343" text-anchor="middle">章节 · 图表 · 页码</text>
+
+    <path class="wire wire-data" d="M174 329h66"/>
+    <path class="trail trail-slow" d="M174 329h66"/>
+    <path class="arrow arrow-data" d="M244 325l8 4-8 4z"/>
+
+    <path class="wire wire-data" d="M408 329h66"/>
+    <path class="trail trail-slow" d="M408 329h66"/>
+    <path class="arrow arrow-data" d="M478 325l8 4-8 4z"/>
+
+    <path class="wire wire-data" d="M678 329h66"/>
+    <path class="trail trail-slow" d="M678 329h66"/>
+    <path class="arrow arrow-data" d="M748 325l8 4-8 4z"/>
+
+    <!-- store feeds the index (rebuild · embed) -->
+    <path class="wire wire-data" d="M630 300V246h178v-106" stroke-dasharray="5 6"/>
+    <path class="arrow arrow-data" d="M804 146l4-8 4 8z"/>
+    <text class="hint" x="742" y="238" text-anchor="middle">rebuild · embed</text>
+  </g>
+
+  <!-- legend -->
+  <g>
+    <line x1="34" y1="398" x2="86" y2="398" stroke="var(--green)" stroke-width="1.6"/>
+    <text class="hint" x="94" y="402">调用路径</text>
+    <line x1="196" y1="398" x2="248" y2="398" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="5 6"/>
+    <text class="hint" x="256" y="402">数据与文件</text>
+    <text class="hint" x="946" y="402" text-anchor="end">dsh-library-mcp</text>
+  </g>
+</svg>
