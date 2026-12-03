@@ -210,7 +210,7 @@ uv run --with numpy tools/knowledge.py doctor
 
 ## 致谢
 
-PDF 解析使用 [MinerU][mineru]，向量编码和重排使用 BAAI 的 [bge-m3][embed-model] 与 [bge-reranker-v2-m3][rerank-model]。架构图与安装流程图使用 [draw.io][drawio] 绘制，项目页沿用 [Best-README-Template][template] 的结构。
+PDF 解析使用 [MinerU][mineru]，向量编码和重排使用 BAAI 的 [bge-m3][embed-model] 与 [bge-reranker-v2-m3][rerank-model]。架构图使用 [draw.io][drawio] 绘制（交互版见 [docs/architecture.html](docs/architecture.html)），项目页沿用 [Best-README-Template][template] 的结构。
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
 

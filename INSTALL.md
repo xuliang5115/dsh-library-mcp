@@ -3,8 +3,6 @@
 Written so an agent can follow it without guessing. Every step has a check; if a check fails, stop at the
 troubleshooting table instead of inventing a workaround.
 
-![install flow](docs/install-flow.png)
-
 You end up with: a `library root` folder holding your PDFs plus one SQLite index, an MCP server that
 answers six tools over stdio, and a client (DeepSeek Harness or any MCP client) that can call it.
 
