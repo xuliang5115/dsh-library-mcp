@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Connects the local literature library (D:\\library) to DSH over MCP stdio.",
+  "description": "Connects a local PDF library to DeepSeek Harness over MCP stdio.",
   "files": ["cordis.patch.yml"],
   "dsh": {
     "bundle": {
