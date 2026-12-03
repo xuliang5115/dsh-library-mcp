@@ -45,7 +45,7 @@
 
 问「哪篇论文讲过这个方法」，一段命中摘要就能指路。要引公式或数值，还得知道它在哪一页、上下文怎么说。这个项目把 PDF 拆成按页的正文、公式和题注块，让 MCP 客户端用文档 ID、PDF 页码和块号找回出处。
 
-交互版能悬停、能一步步走完 search → verify：[`docs/architecture.html`](docs/architecture.html)。GitHub 对仓库里的 HTML 只给源码，想看效果请拉到本地打开（离线可用）：
+交互版能悬停、能一步步走完 search → verify：[在线打开](https://xuliang5115.github.io/dsh-library-mcp/architecture.html)｜[源码](docs/architecture.html)。页面是单文件、无外部依赖，拉下来直接双击也能看：
 
 ```powershell
 gh repo clone xuliang5115/dsh-library-mcp
