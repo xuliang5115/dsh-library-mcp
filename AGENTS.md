@@ -40,3 +40,5 @@
 | `tools/bookindex.py` | 每本文献的 `INDEX.md` 与页码偏移 |
 | `tools/textrepair.py` | 字体编码损伤的可复核修补 |
 | `tools/install-library-mcp.ps1` / `.sh` | 用模板渲染本机的 MCP 配置 |
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

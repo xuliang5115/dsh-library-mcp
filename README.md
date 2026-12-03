@@ -243,3 +243,5 @@ PDF 解析用 [MinerU][mineru]，向量与重排用 BAAI 的 [bge-m3][embed-mode
 [embed-model]: https://huggingface.co/BAAI/bge-m3
 [rerank-model]: https://huggingface.co/BAAI/bge-reranker-v2-m3
 [template]: https://github.com/othneildrew/Best-README-Template
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

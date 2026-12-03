@@ -131,3 +131,5 @@ pwsh -File tools/install-library-mcp.ps1
 ## 9 · 卸载
 
 从客户端删掉那条配置，再删代码目录。库目录是自包含的：删掉它就删掉了索引和解析产物，原始 PDF 不受影响。
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

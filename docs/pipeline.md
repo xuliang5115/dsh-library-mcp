@@ -56,3 +56,5 @@ reversible (`revert`) and survives a rebuild. `knowledge.py page` and the MCP to
 Printed page numbers usually differ from PDF page numbers by a constant offset. `bookindex.py offset`
 derives it by matching table-of-contents entries against the headings found in the parsed pages; `index`
 writes both numbers into `INDEX.md`. `verify` always speaks PDF page numbers, which is what `page` reads.
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
