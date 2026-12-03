@@ -1,0 +1,139 @@
+meta:
+  profile: default
+  theme: tech-blue
+  source: generated
+  layout: horizontal
+  canvas: auto
+  routing: orthogonal
+  title: dsh-library-mcp 架构总览
+  description: MCP server, knowledge layer, SQLite index, optional model service and the optional parsing pipeline.
+nodes:
+  - id: user
+    label: |-
+      Agent 或你
+      任意 MCP 客户端 / CLI
+    type: user
+    size: medium
+    position:
+      x: 150
+      'y': 210
+  - id: mcp
+    label: |-
+      MCP server
+      knowledge_mcp.py · stdio · 6 个工具
+    type: service
+    size: large
+    position:
+      x: 500
+      'y': 210
+  - id: know
+    label: |-
+      knowledge.py
+      search · brief · page · verify · ingest
+    type: service
+    size: large
+    position:
+      x: 880
+      'y': 210
+  - id: db
+    label: |-
+      SQLite catalog
+      passages FTS5 + vectors
+    type: database
+    size: large
+    position:
+      x: 1320
+      'y': 210
+  - id: ml
+    label: |-
+      ml_service.py（可选）
+      bge-m3 + bge-reranker-v2-m3
+    type: service
+    size: large
+    position:
+      x: 880
+      'y': 40
+  - id: pdf
+    label: 你自己的 PDF
+    type: document
+    size: medium
+    position:
+      x: 150
+      'y': 470
+  - id: inbox
+    label: inbox/
+    type: queue
+    size: small
+    position:
+      x: 430
+      'y': 470
+  - id: worker
+    label: |-
+      解析 worker（GPU）
+      MinerU
+    type: process
+    size: medium
+    position:
+      x: 740
+      'y': 470
+  - id: store
+    label: |-
+      store/ab/cd/sha256/
+      markdown · blocks · images
+    type: database
+    size: large
+    position:
+      x: 1140
+      'y': 470
+  - id: index
+    label: |-
+      INDEX.md
+      章节 · 图表 · 页码偏移
+    type: document
+    size: medium
+    position:
+      x: 1560
+      'y': 470
+  - id: note
+    label: 实线＝调用路径　　虚线＝数据与文件
+    type: text
+    bounds:
+      x: 560
+      'y': 620
+      width: 460
+      height: 28
+edges:
+  - from: user
+    to: mcp
+    type: primary
+    label: MCP
+  - from: mcp
+    to: know
+    type: primary
+  - from: know
+    to: db
+    type: data
+    label: index
+  - from: ml
+    to: know
+    type: optional
+    label: embed · rerank
+  - from: pdf
+    to: inbox
+    type: primary
+    label: ingest
+  - from: inbox
+    to: worker
+    type: primary
+  - from: worker
+    to: store
+    type: data
+  - from: store
+    to: db
+    type: data
+    label: rebuild · embed
+  - from: store
+    to: index
+    type: data
+    label: bookindex
+modules: []
