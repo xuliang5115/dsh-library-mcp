@@ -221,7 +221,7 @@ uv run --with numpy tools/knowledge.py doctor
 
 ## 联系方式
 
-维护者：Yoshino，[电子邮件][email]；讨论与问题跟踪见[私有仓库][repo]。
+维护者：Yoshino，[电子邮件][email]；问题与讨论走[仓库 issue][repo]。
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
 
