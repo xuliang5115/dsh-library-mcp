@@ -91,7 +91,7 @@ This server makes checking cheap. `verify` returns `exact`, `partial`, `moved` (
 * [![SQLite][sqlite-shield]][sqlite-url] — one file, FTS5 for keyword recall, a vector table beside it
 * [bge-m3 and bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-m3) — optional embeddings and reranking
 * [Model Context Protocol](https://modelcontextprotocol.io) — stdio, six tools, no HTTP server
-* [DeepSeek Harness](https://github.com/xuliang5115/dsh-library-mcp) — optional bundle for one-click wiring
+* DeepSeek Harness — optional bundle (`dsh/library-mcp`) for one-click wiring
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
