@@ -1,0 +1,25 @@
+# Parsed data, indexes and models stay local.
+store/
+library/
+catalog/
+inbox/
+staging/
+release/
+models/
+
+# Per-machine settings rendered by the installers.
+library.env
+dsh/library-mcp/cordis.patch.yml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+uv.lock
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

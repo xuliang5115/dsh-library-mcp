@@ -1,0 +1,16 @@
+{
+  "name": "@local/dsh-library-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Connects the local literature library (D:\\library) to DSH over MCP stdio.",
+  "files": ["cordis.patch.yml"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-mcp-client": "0.2.2-rc.5"
+  }
+}

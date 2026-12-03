@@ -1,0 +1,18 @@
+- insert:
+    - id: library-mcp
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: library
+        transport: stdio
+        command: __PYTHON__
+        args:
+          - -X
+          - utf8
+          - -B
+          - __MCP_SCRIPT__
+        cwd: __ROOT__
+        env:
+          LIBRARY_ROOT: __ROOT__
+          LIBRARY_DB: __DB__
+          LIBRARY_SOURCE: "__SOURCE__"
+        failOnStartupError: false
