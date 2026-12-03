@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 
 import knowledge
@@ -111,8 +113,23 @@ def queue_state():
             "waiting_names": [path.name for path in waiting[:10]]}
 
 
+def registered(sha: str):
+    """Kind and reading index of the document with this hash, or None.
+
+    Covers hand-registered papers in `library/` too, which have no store manifest.
+    """
+    if not knowledge.DB.exists():
+        return None
+    try:
+        with closing(sqlite3.connect(knowledge.DB.as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute("SELECT kind, reading_index FROM documents WHERE id=?", (sha,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return {"kind": row[0], "reading_index": row[1]} if row else None
+
+
 def ingest(paths, dry_run: bool = False, limit: int = LIMIT):
-    """Queue PDFs, skipping anything already parsed or already queued."""
+    """Queue PDFs, skipping anything already parsed, registered or already queued."""
     queue = queue_state()
     results = []
     for source in expand(paths, limit):
@@ -123,8 +140,11 @@ def ingest(paths, dry_run: bool = False, limit: int = LIMIT):
         destination = knowledge.object_path(sha)
         existing = destination / "manifest.json"
         job = job_state(sha)
+        known = registered(sha)
         if existing.exists():
             action, detail = "already-parsed", str(destination)
+        elif known:
+            action, detail = "already-registered", str(known.get("readers_path") or known.get("reading_index") or "")
         elif job and job.get("state") in {"waiting", "running", "done"}:
             action, detail = "already-queued", job.get("state")
         elif not dry_run:
