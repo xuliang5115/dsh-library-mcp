@@ -310,10 +310,11 @@ def check(prefix: str, limit: int | None = None, write: bool = True, sample: int
                         "flagged": len(flagged)}
             (Path(document["folder_path"]) / "quality-progress.json").write_text(
                 json.dumps(progress, ensure_ascii=False), encoding="utf-8")
+    errors = [row for row in results if row.get("error")]
     payload = {"document": document["id"], "endpoint": endpoint(), "model": model_name(),
                "dpi": DEFAULTS["dpi"], "sample": sample, "suspect_blocks": len(suspect),
                "checked": len(results), "flagged": len(flagged), "weak": len(weak),
-               "verdict": verdict(results), "results": results}
+               "errors": len(errors), "verdict": verdict(results), "results": results}
     if write:
         path = document["folder_path"] / "quality.json"
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -323,9 +324,11 @@ def check(prefix: str, limit: int | None = None, write: bool = True, sample: int
 
 def verdict(results: list[dict]) -> str:
     """One word for the queue: ok / warn / fail / empty."""
-    scores = [row["similarity"] for row in results if "similarity" in row]
+    scores = [row["similarity"] for row in results if row.get("similarity") is not None]
     if not scores:
-        return "empty"
+        # Nothing could be compared: usually no page image to crop, which is not a
+        # verdict on the text. Say so instead of calling a document "empty".
+        return "unavailable" if any(row.get("error") for row in results) else "empty"
     median = float(np.median(scores))
     if median < STRONG:
         # Two disagreeing blocks are a hint, not a verdict: the gate samples suspects

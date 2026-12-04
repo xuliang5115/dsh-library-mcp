@@ -25,11 +25,16 @@ import knowledge  # noqa: E402
 
 
 def source_pdf(document: dict) -> Path:
+    """The PDF behind a document: `source.pdf` in store, `paper.pdf` in library, or the only PDF found."""
     folder = Path(document["folder_path"])
-    pdf = folder / "source.pdf"
-    if not pdf.is_file():
-        raise FileNotFoundError(f"no source.pdf under {folder}")
-    return pdf
+    for name in ("source.pdf", "paper.pdf"):
+        candidate = folder / name
+        if candidate.is_file():
+            return candidate
+    found = sorted(folder.glob("*.pdf"))
+    if found:
+        return found[0]
+    raise FileNotFoundError(f"no PDF under {folder}")
 
 
 def block_rects(prefix: str, page_number: int) -> list[dict]:
@@ -74,8 +79,18 @@ def render(prefix: str, page_number: int, block: int | None = None, dpi: int = 2
                 raise ValueError(f"block {block} on page {page_number} has no bbox")
             x0, y0, x1, y1 = target["bbox"]
             width, height = page.rect.width, page.rect.height
-            rect = fitz.Rect(x0 * width - pad, y0 * height - pad,
-                             x1 * width + pad, y1 * height + pad) & page.rect
+            if x1 <= x0 or y1 <= y0:
+                raise ValueError(f"block {block} on page {page_number} has an inverted bbox")
+            if max(x1, y1) <= 2.0:
+                # MinerU stores normalised boxes for parsed store documents.
+                rect = fitz.Rect(x0 * width - pad, y0 * height - pad,
+                                 x1 * width + pad, y1 * height + pad)
+            else:
+                # Hand-registered papers kept absolute points.
+                rect = fitz.Rect(x0 - pad, y0 - pad, x1 + pad, y1 + pad)
+            rect = rect & page.rect
+            if rect.is_empty or rect.width < 4 or rect.height < 4:
+                raise ValueError(f"block {block} on page {page_number} is too small to crop")
             info.update(kind=target["kind"], block=block)
         zoom = dpi / 72.0
         longest = max(rect.width, rect.height) * zoom

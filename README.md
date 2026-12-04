@@ -232,7 +232,11 @@ uv run tools/quality.py review 6ab9a16b --write        # 让文本模型裁决�
 uv run tools/quality.py apply aae501c2 --dry-run       # 把候选转成侧车，先看要改哪些
 uv run tools/quality.py gold aae501c2                  # 用已确认的修复做回归
 uv run tools/quality.py sweep --rounds 2               # 全库扫一遍，结果写 staging/gate-sweep.json
+uv run tools/gate_fill.py --sample 6                    # 给门禁上线前入库的老文档补判，并回写作业状态
 ```
+
+`gate_fill.py` 是补历史用的：它给没有 `quality.json` 的文档补一次判定（默认抽 6 块干净块，够 `MIN_SAMPLE`
+成立），`fail` 的作业同步改成 `review`。新入库的文档不需要它——门禁本来就在 `process()` 里。
 
 ### 开启语义检索
 
