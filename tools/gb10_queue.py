@@ -202,31 +202,45 @@ def build_vectors(dest):
 
 
 def build_quality(dest):
-    """Ask the local vision model whether the parse matches the page; never blocks the job.
+    """Ask the local vision model whether the parse matches the page.
 
-    Returns the gate's verdict ("ok" / "warn" / "fail" / "empty") or None when the
-    gate is switched off or the model is unreachable.
+    Returns a dict with the gate's verdict, or None when the gate is switched off.
+    A document is only `done` once this step has run: that is what makes the gate a
+    step of ingestion rather than an optional report.
     """
     mode = str(knowledge.setting("LIBRARY_GATE", "on")).strip().lower()
     if mode in ("off", "0", "no", "false"):
-        return None
+        return {"gate": "off"}
     try:
         import quality
         health = quality.probe()
         if not health.get("ok"):
-            logging.info("quality skipped %s no vision service at %s", dest.name[:16], health.get("endpoint"))
-            return None
+            logging.warning("quality unchecked %s no vision service at %s",
+                            dest.name[:16], health.get("endpoint"))
+            return {"gate": "unchecked", "endpoint": health.get("endpoint")}
         sample = int(knowledge.setting("LIBRARY_GATE_SAMPLE", 12))
         payload = quality.check(dest.name, sample=sample, write=True)
-        if payload.get("flagged"):
-            logging.info("quality repairs %s %s proposed", dest.name[:16], payload["flagged"])
-        logging.info("quality %s %s checked=%s suspect=%s weak=%s",
+        logging.info("quality %s %s checked=%s suspect=%s weak=%s repairs=%s",
                      dest.name[:16], payload["verdict"], payload["checked"],
-                     payload.get("suspect_blocks"), payload.get("weak"))
-        return payload["verdict"]
+                     payload.get("suspect_blocks"), payload.get("weak"), payload.get("flagged"))
+        return {"gate": "on", "verdict": payload["verdict"], "checked": payload["checked"],
+                "suspect": payload.get("suspect_blocks"), "weak": payload.get("weak"),
+                "repairs": payload.get("flagged")}
     except Exception as exc:
-        logging.warning("quality skipped %s %s", dest.name[:16], exc)
-        return None
+        logging.warning("quality unchecked %s %s", dest.name[:16], exc)
+        return {"gate": "unchecked", "error": f"{type(exc).__name__}: {exc}"}
+
+
+def gate_state(gate):
+    """Turn a gate result into the job state: `fail` goes to review, not to done."""
+    if not gate:
+        return "done"
+    strict = str(knowledge.setting("LIBRARY_GATE_STRICT", "0")).strip().lower() in ("1", "on", "yes", "true")
+    if gate.get("verdict") == "fail":
+        return "review"
+    if gate.get("gate") == "unchecked" and strict:
+        return "review"
+    return "done"
 
 
 def process(path):
@@ -244,7 +258,7 @@ def process(path):
         job.update(state="waiting", attempt=uuid.uuid4().hex, next_attempt=0)
         write(meta, job)
         marker.unlink()
-    if job.get("state") == "failed" or job.get("next_attempt", 0) > time.time():
+    if job.get("state") in ("failed", "review") or job.get("next_attempt", 0) > time.time():
         return
     job.update(state="running", name=path.name, next_attempt=0, error=None, updated=time.time())
     write(meta, job)
@@ -266,9 +280,10 @@ def process(path):
         build_index(dest)
         build_vectors(dest)
         gate = build_quality(dest)
-        job.update(state="done", result=str(dest.relative_to(ROOT)), original=str(original.relative_to(ROOT)),
+        state = gate_state(gate)
+        job.update(state=state, result=str(dest.relative_to(ROOT)), original=str(original.relative_to(ROOT)),
                    pages=manifest["pages"], seconds=manifest["seconds"], quality=gate)
-        logging.info("done %s %s", sha[:16], job["result"])
+        logging.info("%s %s %s", state, sha[:16], job["result"])
     except ParserError as exc:
         job.update(state="failed", error=str(exc))
         logging.warning("failed %s %s", sha[:16], exc)
@@ -306,8 +321,11 @@ def run_queue(watch=False, interval=15):
 def snapshot(limit=12):
     rows = sorted((read(p) for p in JOBS.glob("*.json")), key=lambda x: x["updated"], reverse=True)
     heartbeat = JOBS / "worker-heartbeat.txt"
+    counts = {}
+    for row in rows:
+        counts[row.get("state", "?")] = counts.get(row.get("state", "?"), 0) + 1
     return {"inbox": [f.name for f in files()], "worker_heartbeat": heartbeat.stat().st_mtime if heartbeat.exists() else None,
-            "total":len(rows), "jobs":rows[:limit]}
+            "total":len(rows), "states":counts, "jobs":rows[:limit]}
 
 def retry(prefix):
     if not re.fullmatch("[0-9a-f]{8,64}", prefix):
@@ -316,8 +334,8 @@ def retry(prefix):
     if len(matches) != 1:
         raise ValueError("任务编号不存在或不唯一")
     job = read(matches[0])
-    if job["state"] != "failed":
-        raise ValueError("只能对失败任务发出手动重试")
+    if job["state"] not in ("failed", "review"):
+        raise ValueError("只能对失败或待核任务发出手动重试")
     if not any(digest(path) == job["sha256"] for path in files()):
         raise ValueError("请先将同一原件重新放回投递目录")
     matches[0].with_suffix(".retry").touch()
@@ -326,7 +344,9 @@ def show():
     data = snapshot()
     print(f"\nGB10 文献队列 | 投递 {len(data['inbox'])} | 历史 {data['total']}\n")
     for job in data["jobs"]:
-        print(f"{job['sha256'][:16]}  {job['state']:8}  {job['name']}")
+        gate = job.get("quality") or {}
+        mark = gate.get("verdict") or gate.get("gate") or ""
+        print(f"{job['sha256'][:16]}  {job['state']:8}  {job['name']}  {mark}")
         if job.get("result") or job.get("error"):
             print(f"  {job.get('result') or job['error']}")
     if data["inbox"]:

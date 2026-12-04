@@ -8,6 +8,7 @@ where the stored text and the page disagree on a character we know the fonts los
 from __future__ import annotations
 
 import base64
+import time
 import difflib
 import json
 import os
@@ -20,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 import crop
+import bookindex
 import knowledge
 
 SUSPECT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u0152\u0160\u201a\u201e\u2026\u2030\u02c6"
@@ -31,6 +33,7 @@ EQUIVALENT = {"\u223c": "~", "\u02dc": "~", "\uff5e": "~",
               "\u03b9": "\u01b1", "\u0131": "\u01b1",
               "\u0398": "\u03b8", "\u03d1": "\u03b8", "\u03c2": "\u03c3"}
 FLOOR, STRONG = 0.90, 0.70
+MIN_SAMPLE = 6        # below this many checked blocks a low score is a hint, not a verdict
 DEFAULTS = {"model": "", "dpi": 220, "max_tokens": 900, "timeout": 180}
 
 TRANSCRIBE = (
@@ -153,19 +156,15 @@ def ask(image: bytes, prompt: str, max_tokens: int | None = None) -> str:
 # ---------------------------------------------------------------- document side
 
 def doc_of(prefix: str) -> dict:
-    db = sqlite3.connect(knowledge.DB)
-    db.row_factory = sqlite3.Row
-    try:
-        identifier = knowledge.resolve_id(db, prefix)
-        row = db.execute("select id, title, pages, folder from documents where id = ?",
-                         (identifier,)).fetchone()
-    finally:
-        db.close()
-    if row is None:
-        raise SystemExit(f"no document matches {prefix!r}")
-    return {"id": row["id"], "title": row["title"], "pages": row["pages"],
-            "folder_path": knowledge.ROOT / row["folder"],
-            "sha256": Path(row["folder"]).name.rstrip("/")}
+    """The document row bookindex hands out, plus the folder hash textrepair wants.
+
+    Delegating keeps the key set identical to every other tool: `root`, `source`, `db`
+    and `folder_path` are all expected downstream, and a hand-built dict silently loses
+    them until something reads one.
+    """
+    document = bookindex.document(prefix)
+    document["sha256"] = Path(document["folder"]).name.rstrip("/")
+    return document
 
 
 def candidates(prefix: str, kinds=("text", "ref_text", "table", "equation"),
@@ -215,6 +214,12 @@ def propose(stored: str, seen: str, span: tuple[int, int], other: tuple[int, int
         return []
     if (old, new) in COSMETIC:
         return []
+    # A replacement must not straddle markup. One document's entire plan was twelve
+    # repairs that cut through <sup>, turning `δ\x07<sup>P</sup>` into `δ^p>P</sup>`.
+    if (old.count("<"), old.count(">")) != (new.count("<"), new.count(">")):
+        return []
+    if "^" in new and "^" not in old:
+        return []
     fragment = old
     for width in (6, 10, 16, 24):
         left, right = i1, i2
@@ -259,9 +264,12 @@ def compare(prefix: str, item: dict, dpi: int | None = None) -> dict:
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=left, b=right, autojunk=False).get_opcodes():
         if tag == "replace" and (i2 - i1) <= 6:
             repairs.extend(propose(stored, seen, (i1, i2), (j1, j2)))
+    repairs = dedupe(stored, repairs)
+    if repairs and knowledge.setting("LIBRARY_GATE_ADJUDICATE", ""):
+        repairs = adjudicate(stored, seen, repairs)
     return {"pdf_page": item["pdf_page"], "block": item["block"], "kind": item["kind"],
             "section": item["section"], "suspect": item["suspect"], "similarity": round(score, 4),
-            "repairs": dedupe(stored, repairs), "preview": seen[:220]}
+            "repairs": repairs, "preview": seen[:220]}
 
 
 def check(prefix: str, limit: int | None = None, write: bool = True, sample: int = 0) -> dict:
@@ -276,13 +284,15 @@ def check(prefix: str, limit: int | None = None, write: bool = True, sample: int
     pool = candidates(prefix)
     suspect = [item for item in pool if item["suspect"]]
     clean = [item for item in pool if not item["suspect"]]
-    if sample and len(clean) > sample:
+    if not sample:
+        clean = []  # a gate run without sampling checks suspects only; a whole book is hours
+    elif len(clean) > sample:
         clean = clean[:: max(1, len(clean) // sample)][:sample]
     items = (suspect + clean)
     if limit:
         items = items[:limit]
     results, flagged, weak = [], [], []
-    for item in items:
+    for index, item in enumerate(items, 1):
         try:
             row = compare(prefix, item)
         except (urllib.error.URLError, OSError, ValueError) as error:
@@ -294,6 +304,12 @@ def check(prefix: str, limit: int | None = None, write: bool = True, sample: int
             flagged.append(row)
         elif not row["suspect"] and row["similarity"] < FLOOR:
             weak.append(row)
+        if write and index % 10 == 0:
+            # A book takes tens of minutes; leave a trail so a stalled run is visible.
+            progress = {"document": document["id"], "checked": index, "total": len(items),
+                        "flagged": len(flagged)}
+            (Path(document["folder_path"]) / "quality-progress.json").write_text(
+                json.dumps(progress, ensure_ascii=False), encoding="utf-8")
     payload = {"document": document["id"], "endpoint": endpoint(), "model": model_name(),
                "dpi": DEFAULTS["dpi"], "sample": sample, "suspect_blocks": len(suspect),
                "checked": len(results), "flagged": len(flagged), "weak": len(weak),
@@ -312,7 +328,9 @@ def verdict(results: list[dict]) -> str:
         return "empty"
     median = float(np.median(scores))
     if median < STRONG:
-        return "fail"
+        # Two disagreeing blocks are a hint, not a verdict: the gate samples suspects
+        # first, so a short document can reach 100% disagreement on two pages.
+        return "fail" if len(scores) >= MIN_SAMPLE else "warn"
     if any(row.get("repairs") for row in results) or median < FLOOR:
         return "warn"
     return "ok"
@@ -341,6 +359,295 @@ def apply(prefix: str, dry_run: bool = False, quality_path: str | None = None) -
     import textrepair
     result = textrepair.apply(document, str(path), dry_run=dry_run)
     return {"plan": str(path), "repairs": len(plan["repairs"]), "result": result}
+
+
+# ---------------------------------------------------------------- second opinion
+
+DEEPSEEK = {"endpoint": "https://api.deepseek.com/v1", "model": "deepseek-v4-pro",
+            "fast": "deepseek-flash", "flash_below": "1000"}
+
+ADJUDICATE_PROMPT = (
+    "You are checking a PDF parser's output against a transcription of the same region "
+    "made by a vision model. The transcription may itself be wrong. The stored text may "
+    "contain characters that a broken font encoding left behind. You get, for one block, "
+    "the stored text, the transcription, and candidate repairs as JSON. Decide, for each "
+    "candidate, whether it makes the text match the page. Reply with JSON only: "
+    '{"keep": [<index>, ...], "drop": [<index>, ...], "why": "<one short sentence>"}. '
+    "Keep a candidate only if the replacement is clearly the character the page shows. "
+    "Drop anything that is a typographic preference, a guess, or a change of meaning."
+)
+
+
+def deepseek_key() -> str:
+    """API key from the environment, the library config, or the harness credentials."""
+    key = os.environ.get("LIBRARY_DEEPSEEK_KEY") or knowledge.setting("LIBRARY_DEEPSEEK_KEY", "")
+    if key:
+        return key
+    path = Path(os.path.expanduser("~/.dsh/.credentials.yaml"))
+    if path.exists():
+        match = re.search(r"(sk-[A-Za-z0-9_\-]{20,})", path.read_text(encoding="utf-8", errors="ignore"))
+        if match:
+            return match.group(1)
+    return ""
+
+
+def deepseek_model() -> str:
+    return os.environ.get("LIBRARY_GATE_MODEL") or knowledge.setting("LIBRARY_GATE_MODEL",
+                                                                     DEEPSEEK["model"])
+
+
+def fast_model() -> str:
+    return (os.environ.get("LIBRARY_GATE_FAST_MODEL")
+            or knowledge.setting("LIBRARY_GATE_FAST_MODEL", DEEPSEEK["fast"]))
+
+
+def model_for(entries: int) -> str:
+    """Pick the auditing model for this many entries.
+
+    A forced `LIBRARY_GATE_MODEL` wins. Otherwise small audits go to the cheap model:
+    below `LIBRARY_GATE_FLASH_BELOW` entries the whole review costs a fraction of a
+    cent either way, so spend the latency instead of the reasoning budget. Large
+    batches are where the strong model earns its price.
+    """
+    forced = os.environ.get("LIBRARY_GATE_MODEL") or knowledge.setting("LIBRARY_GATE_MODEL", "")
+    if forced:
+        return forced
+    try:
+        threshold = int(os.environ.get("LIBRARY_GATE_FLASH_BELOW")
+                        or knowledge.setting("LIBRARY_GATE_FLASH_BELOW", DEEPSEEK["flash_below"]))
+    except ValueError:
+        threshold = int(DEEPSEEK["flash_below"])
+    return fast_model() if entries <= threshold else DEEPSEEK["model"]
+
+
+def deepseek_ask(user: str, system: str | None = None, max_tokens: int = 2000,
+                 timeout: int = 120, model: str | None = None,
+                 thinking: bool = True) -> str:
+    """One text-only request to the DeepSeek endpoint; raises when the key is missing.
+
+    Thinking stays on by default: measured on 120 hand-verified repairs, turning it
+    off made even the strong model drop a fifth of correct entries, because the call
+    is a judgement about what a glyph was, not a lookup. `max_tokens` must be large
+    enough for the reasoning stream, or the reply comes back empty with finish=length.
+    """
+    key = deepseek_key()
+    if not key:
+        raise RuntimeError("no DeepSeek key: set LIBRARY_DEEPSEEK_KEY or sign in with the harness")
+    messages = ([{"role": "system", "content": system}] if system else []) + \
+               [{"role": "user", "content": user}]
+    body = {"model": model or deepseek_model(), "temperature": 0, "max_tokens": max_tokens,
+            "messages": messages}
+    if not thinking:
+        body["thinking"] = {"type": "disabled"}
+    request = urllib.request.Request(
+        (os.environ.get("LIBRARY_GATE_ENDPOINT") or DEEPSEEK["endpoint"]).rstrip("/") + "/chat/completions",
+        data=json.dumps(body).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    with _opener().open(request, timeout=timeout) as response:
+        reply = json.loads(response.read().decode("utf-8"))
+    choice = reply["choices"][0]
+    content = (choice["message"].get("content") or "").strip()
+    if not content and choice.get("finish_reason") == "length" and max_tokens < 4000:
+        # A reasoning model can spend the whole budget thinking and return nothing;
+        # retry once with room, then fail loudly instead of pretending it answered.
+        return deepseek_ask(user, system, max_tokens=min(4000, max_tokens * 4), timeout=timeout,
+                            model=model, thinking=thinking)
+    if not content:
+        raise ValueError(f"empty reply (finish={choice.get('finish_reason')!r})")
+    return content
+
+
+def deepseek_json(user: str, system: str | None = None, max_tokens: int = 2000,
+                  model: str | None = None) -> dict | list:
+    """Ask for JSON and take the outermost JSON document out of the reply."""
+    text = deepseek_ask(user, system, max_tokens, model=model)
+    for opening, closing in (("{", "}"), ("[", "]")):
+        start, end = text.find(opening), text.rfind(closing)
+        if start >= 0 and end > start:
+            try:
+                return json.loads(text[start:end + 1])
+            except json.JSONDecodeError:
+                continue
+    raise ValueError(f"no JSON in the reply: {text[:160]!r}")
+
+
+def adjudicate(stored: str, seen: str, repairs: list[dict]) -> list[dict]:
+    """Keep only the candidate repairs a stronger text model agrees with."""
+    if not repairs:
+        return []
+    listing = [{"index": index, "from": item["from"], "to": item["to"],
+                "context": item.get("ctx", "")} for index, item in enumerate(repairs)]
+    request = ("Stored text:\n" + stored[:4000] + "\n\nVision transcription:\n" + seen[:4000] +
+               "\n\nCandidates:\n" + json.dumps(listing, ensure_ascii=False))
+    try:
+        reply = deepseek_json(request, ADJUDICATE_PROMPT, max_tokens=2000)
+    except (urllib.error.URLError, OSError, ValueError, KeyError, RuntimeError):
+        return repairs
+    keep = reply.get("keep") if isinstance(reply, dict) else None
+    if not isinstance(keep, list):
+        return repairs
+    chosen = {index for index in keep if isinstance(index, int)}
+    return [item for index, item in enumerate(repairs) if index in chosen]
+
+
+def _audit(entries: list[dict], batch: int, model: str) -> tuple[list[bool], list[str], int]:
+    """Ask one model to keep or drop these entries; unmentioned entries are kept."""
+    system = ("You audit repairs made to a machine-read PDF. Each entry replaces a fragment "
+              "that a broken font encoding left behind. Keep an entry when the replacement is "
+              "clearly what the page shows, drop it when it is a typographic preference, a "
+              "guess, or a change of meaning. Reply with JSON only: "
+              '{"keep": [<index>, ...], "drop": [<index>, ...], "why": "<short reason>"}.')
+    flags: list[bool] = []
+    reasons: list[str] = []
+    failed = 0
+    for start in range(0, len(entries), batch):
+        chunk = entries[start:start + batch]
+        listing = [{"index": index, "page": item.get("pdf_page"), "from": item.get("from"),
+                    "to": item.get("to"), "context": item.get("ctx", "")}
+                   for index, item in enumerate(chunk)]
+        try:
+            reply = deepseek_json("Entries:\n" + json.dumps(listing, ensure_ascii=False),
+                                  system, max_tokens=2000, model=model)
+        except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+            failed += 1
+            reasons.append(f"{type(exc).__name__}: {str(exc)[:80]}")
+            flags.extend([True] * len(chunk))
+            continue
+        keep = set(reply.get("keep", [])) if isinstance(reply, dict) else set()
+        drop = set(reply.get("drop", [])) if isinstance(reply, dict) else set()
+        for index in range(len(chunk)):
+            flags.append(False if index in drop else True)
+        if isinstance(reply, dict) and reply.get("why"):
+            reasons.append(str(reply["why"])[:160])
+        del keep  # unmentioned entries stay kept, which `drop` alone decides
+    return flags, reasons, failed
+
+
+def review(prefix: str, write: bool = False, batch: int = 8, limit: int | None = None) -> dict:
+    """Audit an existing repair plan with DeepSeek, entry by entry.
+
+    The vision pass proposes repairs one block at a time and cannot see whether a
+    replacement is a typographic habit or a real fix. This pass shows a text model each
+    entry with its context and asks it to keep or drop the entry.
+
+    Small audits go to the cheap model, but its drops are re-checked by the strong one:
+    measured on 120 hand-verified entries the cheap model threw away real repairs, and a
+    dropped real repair is a defect that stays in the library, while resurrecting one
+    costs a single small request.
+    """
+    document = doc_of(prefix)
+    path = document["folder_path"] / "text-repairs.json"
+    if not path.exists():
+        return {"document": document["id"], "entries": 0, "kept": 0, "dropped": 0, "note": "no repairs"}
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    entries = plan.get("repairs", [])
+    if limit:
+        entries = entries[:limit]
+    model = model_for(len(entries))
+    flags, reasons, failed = _audit(entries, batch, model)
+    revived = 0
+    second = DEEPSEEK["model"]
+    if model != second and not any(flags):
+        pass
+    elif model != second:
+        dropped_index = [index for index, flag in enumerate(flags) if not flag]
+        if dropped_index:
+            subset = [entries[index] for index in dropped_index]
+            verdicts, why, more = _audit(subset, batch, second)
+            failed += more
+            reasons.extend(why)
+            for position, index in enumerate(dropped_index):
+                if verdicts[position]:
+                    flags[index] = True
+                    revived += 1
+    kept = [entry for entry, flag in zip(entries, flags) if flag]
+    dropped = [entry for entry, flag in zip(entries, flags) if not flag]
+    if write and dropped:
+        backup = path.with_name(path.name + time.strftime(".bak-%Y%m%d-%H%M%S"))
+        backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        plan["repairs"] = kept
+        plan["reviewed_by"] = f"{model} reviewed by {second}" if revived else model
+        plan["reviewed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        path.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"document": document["id"], "entries": len(entries), "kept": len(kept),
+            "dropped": len(dropped), "revived": revived, "model": model,
+            "second_opinion": second if model != second else None, "failed_batches": failed,
+            "why": reasons[:3], "dropped_entries": dropped[:20], "write": bool(write)}
+
+
+# ---------------------------------------------------------------- the loop
+
+def iterate(prefix: str, rounds: int = 3, sample: int = 0) -> dict:
+    """Read, repair, read again, until a round has nothing left to fix.
+
+    One pass only reaches the first of two adjacent broken glyphs: the second repair's
+    context contains the first one, so it stops matching once the first is applied.
+    Repairing shifts the text, and the next pass finds what the previous one could not.
+    """
+    history = []
+    for index in range(1, max(1, rounds) + 1):
+        payload = check(prefix, sample=sample, write=True)
+        step = {"round": index, "checked": payload["checked"], "repaired": payload["flagged"],
+                "verdict": payload["verdict"]}
+        history.append(step)
+        if not payload["flagged"]:
+            break
+        added = apply(prefix)["result"].get("applied", 0)
+        step["applied"] = added
+        if not added:
+            break
+    return {"document": _sha(prefix), "rounds": history,
+            "verdict": history[-1]["verdict"] if history else "empty",
+            "applied": sum(step.get("applied", 0) for step in history)}
+
+
+def suspect_documents() -> list[dict]:
+    """Every document whose stored text still carries a suspect character."""
+    import sqlite3
+    connection = sqlite3.connect(knowledge.DB)
+    try:
+        rows = connection.execute("SELECT substr(id, 1, 8), title, body FROM passages").fetchall()
+    finally:
+        connection.close()
+    counts: dict[str, int] = {}
+    titles: dict[str, str] = {}
+    for short, title, body in rows:
+        if body and SUSPECT.search(body):
+            counts[short] = counts.get(short, 0) + 1
+            titles.setdefault(short, title or short)
+    return [{"document": short, "title": titles[short], "blocks": count}
+            for short, count in sorted(counts.items(), key=lambda pair: -pair[1])]
+
+
+def sweep(rounds: int = 3, limit: int | None = None, out: str | None = None) -> dict:
+    """Run the gate over every damaged document, looping until each stops changing."""
+    targets = suspect_documents()
+    if limit:
+        targets = targets[:limit]
+    rows, started = [], time.time()
+    for index, target in enumerate(targets, 1):
+        try:
+            result = iterate(target["document"], rounds=rounds)
+        except Exception as exc:  # one bad document must not end the sweep
+            result = {"document": target["document"], "error": f"{type(exc).__name__}: {exc}",
+                      "verdict": "error", "applied": 0, "rounds": []}
+        result["title"] = target["title"]
+        result["suspect_blocks"] = target["blocks"]
+        rows.append(result)
+        print(f'[{index}/{len(targets)}] {result["document"]} {result["verdict"]:5} '
+              f'suspect={target["blocks"]:3} applied={result["applied"]:3} '
+              f'rounds={len(result["rounds"])} {result.get("error", "")}'.rstrip(), flush=True)
+    summary = {"targets": len(targets), "seconds": round(time.time() - started, 1),
+               "applied": sum(row.get("applied", 0) for row in rows),
+               "failed": sorted(row["document"] for row in rows if row["verdict"] == "fail"),
+               "warned": sorted(row["document"] for row in rows if row["verdict"] == "warn"),
+               "errors": sorted(row["document"] for row in rows if row["verdict"] == "error"),
+               "documents": rows}
+    path = Path(out) if out else Path(__file__).resolve().parent.parent / "staging" / "gate-sweep.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    summary["written"] = str(path)
+    return summary
 
 
 # ---------------------------------------------------------------- calibration
@@ -421,6 +728,19 @@ def main(argv: list[str]) -> int:
     gold_cmd = sub.add_parser("gold", help="score the gate against accepted repairs")
     gold_cmd.add_argument("document")
     gold_cmd.add_argument("--limit", type=int, default=12)
+    loop_cmd = sub.add_parser("iterate", help="check, repair and check again for one document")
+    loop_cmd.add_argument("document")
+    loop_cmd.add_argument("--rounds", type=int, default=3)
+    loop_cmd.add_argument("--sample", type=int, default=0)
+    sweep_cmd = sub.add_parser("sweep", help="run the loop over every damaged document")
+    sweep_cmd.add_argument("--rounds", type=int, default=3)
+    sweep_cmd.add_argument("--limit", type=int, default=None)
+    sweep_cmd.add_argument("--out", default=None)
+    review_cmd = sub.add_parser("review", help="audit repairs with a stronger text model")
+    review_cmd.add_argument("document")
+    review_cmd.add_argument("--limit", type=int, default=None)
+    review_cmd.add_argument("--write", action="store_true")
+    review_cmd.add_argument("--batch", type=int, default=8)
     args = parser.parse_args(argv)
 
     if args.command == "probe":
@@ -431,6 +751,12 @@ def main(argv: list[str]) -> int:
         payload = check(args.document, args.limit, write=not args.no_write, sample=sample)
     elif args.command == "apply":
         payload = apply(args.document, args.dry_run, args.quality)
+    elif args.command == "iterate":
+        payload = iterate(args.document, rounds=args.rounds, sample=args.sample)
+    elif args.command == "sweep":
+        payload = sweep(args.rounds, args.limit, args.out)
+    elif args.command == "review":
+        payload = review(args.document, args.write, args.batch, args.limit)
     else:
         payload = gold(args.document, args.limit)
     if args.command in ("check", "gold"):

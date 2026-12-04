@@ -61,21 +61,34 @@ skipping SSH entirely; the worker keeps its jobs under `LIBRARY_WORK_ROOT` (defa
 
 ## Quality gate
 
-Parsing proves the bytes survived the trip, not that the text is right. After the index is rebuilt, the
-queue runs a gate (`tools/quality.py`):
+Parsing proves the bytes survived the trip, not that the text is right. The gate (`tools/quality.py`) runs
+inside `gb10_queue.process()`, after the index and the vectors, and it decides the job's final state:
 
 1. Blocks carrying control characters or private-use code points are all queued; clean blocks are sampled
-   evenly (`LIBRARY_GATE_SAMPLE`, default 12) to keep a baseline.
-2. Each block is cropped at 220 dpi from `source.pdf` (`tools/crop.py`) and transcribed by a local vision
-   model through an OpenAI-compatible endpoint.
+   evenly (`LIBRARY_GATE_SAMPLE`, default 12) to keep a baseline. Suspects first means the cost follows the
+   number of problems, not the number of pages.
+2. Each block is cropped from `source.pdf` (`tools/crop.py`, 220 dpi grayscale, long side capped at 1400 px)
+   and transcribed by a local vision model through an OpenAI-compatible endpoint.
 3. The transcription is compared with the stored text. Median similarity below 0.70 is `fail`, a repairable
-   disagreement or a score below 0.90 is `warn`.
-4. Repair candidates are limited to suspect characters with a replacement of four characters or less, and
-   each carries enough surrounding context to occur once. They are written as `quality-plan.json` and can
-   become a `text-repairs.json` side-car, which stays reviewable and reversible.
+   disagreement or a score below 0.90 is `warn` — but `fail` needs at least `MIN_SAMPLE` (6) checked blocks,
+   because a two-page sample can reach 100% disagreement by accident.
+4. Repair candidates are limited to suspect characters, at most four characters long, with enough surrounding
+   context to occur exactly once, and they may not add or remove markup (`<sup>`, `^`). They land in
+   `quality-plan.json` and, when accepted, in a reviewable `text-repairs.json` side-car.
+5. A text model rules on every proposed repair. The cheap model (`deepseek-flash`) rules first; whatever it
+   would drop goes to `deepseek-v4-pro` for a second opinion, because every model tested erred on the side of
+   dropping real repairs (deepseek-v4-pro alone dropped 21% of human-confirmed repairs with thinking off).
 
-The verdict lands in `quality.json` beside the parse and in the job record. A missing vision service is a
-warning, never a blocked ingest; `LIBRARY_GATE=off` disables the gate entirely.
+Thinking must stay enabled for the ruling pass: with it disabled both models are fast and wrong. On 120
+human-confirmed repairs the cheap model kept 106 with thinking on and only 86 with it off.
+
+The verdict lands in `quality.json` beside the parse and in the job record. `fail` parks the job in state
+`review` instead of `done`; `LIBRARY_GATE_STRICT=1` also parks jobs the gate could not check (no vision
+service). `LIBRARY_GATE=off` disables the gate entirely, and `retry <sha>` moves a parked job back.
+
+On the reference corpus the gate checked 52 documents with suspect text, proposed 848 repairs and kept 792
+after the ruling pass; the 56 rejections included a generator bug of my own (repairs that sliced `<sup>` into
+the replacement text), which is the reason the markup guard exists.
 
 ## Parsed-text quality
 
@@ -87,6 +100,8 @@ Two classes of damage are common in MinerU output for books produced with TeX fo
 `tools/textrepair.py` records each fix in `text-repairs.json` as
 `{pdf_page, block, "from", "to"}`, applied by the reader at query time, so the side-car is reviewable,
 reversible (`revert`) and survives a rebuild. `knowledge.py page` and the MCP tools show the repaired text.
+On this library the gate produced 792 such repairs across 42 documents; `aae501c2` carries 257 that were
+confirmed by eye, page by page, and the gate reproduces all of them without a single rejection.
 
 ## Page numbers
 

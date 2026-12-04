@@ -50,10 +50,13 @@ def block_rects(prefix: str, page_number: int) -> list[dict]:
 
 
 def render(prefix: str, page_number: int, block: int | None = None, dpi: int = 200,
-           pad: float = 6.0) -> tuple[bytes, dict]:
+           pad: float = 6.0, max_side: int = 1400) -> tuple[bytes, dict]:
     """PNG bytes for a page or a single block, plus the rectangle that was used.
 
     ``pad`` is in points and keeps ascenders and subscripts from being clipped.
+    ``max_side`` caps the longest side in pixels: a tall block rasterised at a
+    fixed dpi grows past what the vision encoder wants, and the extra pixels cost
+    seconds per call without adding legibility.
     """
     document = bookindex.document(prefix)
     pdf = source_pdf(document)
@@ -74,7 +77,13 @@ def render(prefix: str, page_number: int, block: int | None = None, dpi: int = 2
             rect = fitz.Rect(x0 * width - pad, y0 * height - pad,
                              x1 * width + pad, y1 * height + pad) & page.rect
             info.update(kind=target["kind"], block=block)
-        pixmap = page.get_pixmap(clip=rect, dpi=dpi, colorspace=fitz.csGRAY)
+        zoom = dpi / 72.0
+        longest = max(rect.width, rect.height) * zoom
+        if longest > max_side:
+            zoom = max_side / max(rect.width, rect.height)
+            dpi = max(96, int(round(zoom * 72)))
+        pixmap = page.get_pixmap(clip=rect, matrix=fitz.Matrix(zoom, zoom), colorspace=fitz.csGRAY)
+        info["dpi"] = dpi
         info["rect"] = [round(v, 1) for v in (rect.x0, rect.y0, rect.x1, rect.y1)]
         info["size"] = [pixmap.width, pixmap.height]
         return pixmap.tobytes("png"), info

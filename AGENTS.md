@@ -46,7 +46,15 @@
 ## After parsing, check the text
 
 The queue runs `tools/quality.py` once the index is rebuilt: suspect blocks are cropped and re-read by the
-local vision model, the transcription is compared with the stored text, and the verdict lands in
-`quality.json` plus the job record. Treat `warn` as "read the flagged blocks before trusting them" and
-`fail` as "do not cite this document yet". `LIBRARY_GATE=off` skips the gate; `uv run tools/quality.py
-gold <doc>` replays the confirmed repairs as a regression.
+local vision model, the transcription is compared with the stored text, proposed repairs go to a text model
+for a ruling, and the verdict lands in `quality.json` plus the job record.
+
+- `ok` — nothing to do.
+- `warn` — read the flagged blocks before trusting them; the repairs are already in the side-car.
+- `fail` — the job stays in state `review`, not `done`; do not cite the document until someone looks.
+
+A job in `review` is skipped by the scanner (so it does not re-parse every cycle) and is not counted as
+ingested. `uv run tools/gb10_queue.py retry <sha>` moves it back, `uv run tools/quality.py check <doc>`
+shows why it stopped, and `uv run tools/quality.py gold <doc>` replays the confirmed repairs as a
+regression. `LIBRARY_GATE=off` skips the gate; `LIBRARY_GATE_STRICT=1` also parks jobs the gate could not
+check (no vision service).

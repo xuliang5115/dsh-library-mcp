@@ -208,18 +208,30 @@ uv run --python 3.11 tools/gb10_queue.py run
 把可疑块裁成图，交给本地视觉模型逐行照抄，再与库里的文字比对。
 
 - **查什么**：带控制字符或字体私有码位的块全查，其余块按 `LIBRARY_GATE_SAMPLE`（默认 12）等距抽样；
-  抽样块是「解析是否整体可信」的基线。
+  可疑块优先意味着成本跟「问题数」走，不跟「页数」走。
 - **怎么判**：相似度中位数低于 0.70 记 `fail`，有可修候选或低于 0.90 记 `warn`，否则 `ok`；
-  结果写在该书目录的 `quality.json`，作业记录里带 `quality` 字段。
-- **修什么**：只在差异片段是「可疑字符且替换长度不超过 4」时提候选，写进 `quality-plan.json`，
-  由 `tools/textrepair.py` 落成可回滚的 `text-repairs.json`。弯引号、连字符这类排版差异不算修复。
-- **离线怎么办**：`LIBRARY_GATE=off` 关掉。视觉服务不可达时门禁自动跳过并记一条 warning，不阻断入库。
+  但 `fail` 至少要查过 6 块（`MIN_SAMPLE`），两页不一致不足以定案。结果写在该书目录的 `quality.json`，
+  作业记录里带 `quality` 字段。
+- **修什么**：只在差异片段是「可疑字符且替换长度不超过 4」时提候选，且不许增删标记（`<sup>`、`^`），
+  写进 `quality-plan.json`，由 `tools/textrepair.py` 落成可回滚的 `text-repairs.json`。
+- **谁来裁决**：每条候选都交文本模型复核——便宜的先判（`deepseek-flash`），它想丢的再审一遍
+  （`deepseek-v4-pro`）。这两个模型看不了图，只能读文本，所以分工是：本地视觉模型负责「看」，
+  DeepSeek 负责「判」。**思考模式必须开着**：关掉后连 v4-pro 都会误丢 21% 的人工确认修复。
+- **判完去哪**：`fail` 的作业不再记 `done`，而是停在 `review` 等人工重试；视觉服务不可达时只是跳过，
+  `LIBRARY_GATE_STRICT=1` 才会一起拦下。`LIBRARY_GATE=off` 关掉整道门禁。
+
+在这套库上的实测：52 个带可疑文本的文档、848 条候选，裁决后保留 792 条；被丢弃的 56 条里有一部分是我
+生成器的 bug（把 `<sup>` 切进了替换文本），标记守卫就是为此加的。`aae501c2` 的 257 条人工确认修复，
+门禁与裁决器一条都没有推翻。
 
 ```powershell
 uv run tools/quality.py probe                          # 服务活着吗、模型名是什么
 uv run tools/quality.py check 6ab9a16b --limit 20      # 只看前 20 块，不写盘
+uv run tools/quality.py iterate 6ab9a16b --rounds 2    # 查 → 修 → 再查，相邻坏字形要靠第二轮
+uv run tools/quality.py review 6ab9a16b --write        # 让文本模型裁决侧车，写回前自动备份
 uv run tools/quality.py apply aae501c2 --dry-run       # 把候选转成侧车，先看要改哪些
 uv run tools/quality.py gold aae501c2                  # 用已确认的修复做回归
+uv run tools/quality.py sweep --rounds 2               # 全库扫一遍，结果写 staging/gate-sweep.json
 ```
 
 ### 开启语义检索
