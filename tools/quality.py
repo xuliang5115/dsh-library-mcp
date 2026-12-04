@@ -49,6 +49,45 @@ LATEX = (
 
 # ---------------------------------------------------------------- normalisation
 
+MARKUP_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
+MARKUP_URL = re.compile(r"https?://[^\s)\]]+")
+MARKUP_TEX = re.compile(r"\\[a-zA-Z]+")
+MARKUP_TEXT = re.compile(r"\$|\)\]|https?://|<sup|<sub|<[a-z]+[ >]|\\[a-zA-Z]")
+
+
+def scrub(text: str) -> str:
+    """Blank markup spans, keeping the length so diff offsets still index the raw text.
+
+    MinerU keeps Markdown links, inline LaTeX and HTML fragments in the body. A page
+    image never shows them, so comparing the two literally reports a 0.34 similarity
+    for a perfectly correct block (an author list with profile URLs, for instance).
+    """
+    out = list(text)
+
+    def blank(match, keep=None):
+        start, end = match.span()
+        if keep:
+            a, b = match.span(1)
+            for i in range(start, a):
+                out[i] = " "
+            for i in range(b, end):
+                out[i] = " "
+        else:
+            for i in range(start, end):
+                out[i] = " "
+
+    for match in MARKUP_LINK.finditer(text):
+        blank(match, keep=True)
+    for match in MARKUP_URL.finditer(text):
+        blank(match)
+    for match in MARKUP_TEX.finditer(text):
+        blank(match)
+    for i, char in enumerate(text):
+        if char in "{}^_`*#$\"":
+            out[i] = " "
+    return "".join(out)
+
+
 def key(text: str) -> str:
     """Length-preserving normalisation, so diff offsets index the raw string.
 
@@ -57,7 +96,7 @@ def key(text: str) -> str:
     differences and keeps every offset valid against the original text.
     """
     out = []
-    for char in text:
+    for char in scrub(text):
         if char in EQUIVALENT:
             out.append(EQUIVALENT[char])
         elif SUSPECT.match(char):
@@ -74,8 +113,13 @@ def collapsed(text: str) -> str:
     return re.sub(r"\s+", "", key(text))
 
 
+def slim(text: str) -> str:
+    """Whitespace-collapsed form for scoring: blanked markup leaves long runs of spaces."""
+    return re.sub(r" {2,}", " ", key(text)).strip()
+
+
 def similarity(left: str, right: str) -> float:
-    return difflib.SequenceMatcher(a=key(left), b=key(right), autojunk=False).ratio()
+    return difflib.SequenceMatcher(a=slim(left), b=slim(right), autojunk=False).ratio()
 
 
 # ---------------------------------------------------------------- model access
@@ -269,7 +313,8 @@ def compare(prefix: str, item: dict, dpi: int | None = None) -> dict:
         repairs = adjudicate(stored, seen, repairs)
     return {"pdf_page": item["pdf_page"], "block": item["block"], "kind": item["kind"],
             "section": item["section"], "suspect": item["suspect"], "similarity": round(score, 4),
-            "repairs": repairs, "preview": seen[:220]}
+            "markup": bool(MARKUP_TEXT.search(stored)), "repairs": repairs,
+            "preview": seen[:220]}
 
 
 def check(prefix: str, limit: int | None = None, write: bool = True, sample: int = 0) -> dict:
@@ -324,7 +369,12 @@ def check(prefix: str, limit: int | None = None, write: bool = True, sample: int
 
 def verdict(results: list[dict]) -> str:
     """One word for the queue: ok / warn / fail / empty."""
-    scores = [row["similarity"] for row in results if row.get("similarity") is not None]
+    scored = [row for row in results if row.get("similarity") is not None]
+    # A block holding LaTeX, a Markdown link or an HTML fragment is never going to
+    # match a transcription of the printed page; count it for repairs, not for the
+    # verdict, unless nothing plain is left.
+    plain = [row for row in scored if not row.get("markup")]
+    scores = [row["similarity"] for row in (plain or scored)]
     if not scores:
         # Nothing could be compared: usually no page image to crop, which is not a
         # verdict on the text. Say so instead of calling a document "empty".
