@@ -42,3 +42,11 @@
 | `tools/install-library-mcp.ps1` / `.sh` | 用模板渲染本机的 MCP 配置 |
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+
+## After parsing, check the text
+
+The queue runs `tools/quality.py` once the index is rebuilt: suspect blocks are cropped and re-read by the
+local vision model, the transcription is compared with the stored text, and the verdict lands in
+`quality.json` plus the job record. Treat `warn` as "read the flagged blocks before trusting them" and
+`fail` as "do not cite this document yet". `LIBRARY_GATE=off` skips the gate; `uv run tools/quality.py
+gold <doc>` replays the confirmed repairs as a regression.

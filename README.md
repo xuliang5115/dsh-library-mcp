@@ -185,6 +185,10 @@ uv run --python 3.11 tools/gb10_queue.py run
 | `LIBRARY_MINERU_PYTHON` | 解析端 venv 的解释器，默认 `~/mineru-venv/bin/python`。 |
 | `LIBRARY_ML_PORT` | 模型服务端口，默认 8077。 |
 | `LIBRARY_WORK_ROOT` | 单机解析时 worker 的工作目录，默认 `catalog/gb10-queue/worker`。 |
+| `LIBRARY_VLM_URLS` | 视觉模型端点，逗号分隔，默认从 `LIBRARY_ML_URLS` 的主机名取 8888 端口。 |
+| `LIBRARY_VLM_MODEL` | 视觉模型名，默认取 `/v1/models` 的第一个。 |
+| `LIBRARY_GATE` | 设为 `off` 关闭入库门禁，默认开启。 |
+| `LIBRARY_GATE_SAMPLE` | 门禁对干净块的抽样数，默认 12。 |
 
 ### 分工与配置要求
 
@@ -197,6 +201,26 @@ uv run --python 3.11 tools/gb10_queue.py run
 | 模型服务 | 可选。有 CUDA 的 GPU，bge-m3 与重排模型 fp16 合计约 5 GB 显存（torch 2.6 以上）；纯 CPU 能跑但慢。 | 同一台 GB10，监听 8077 |
 
 只有一台机器时，把解析端装在同一台 Linux 上（或 WSL），设 `LIBRARY_GB10_SSH=local`，队列直接调本地 worker，不经过 SSH。Windows 原生不能当解析端：worker 依赖 `fcntl`。
+
+### 入库质量门禁
+
+解析只保证「文件完整、解析器没报错」，不保证文字对不对。所以入库流程在索引之后加了一道门禁：
+把可疑块裁成图，交给本地视觉模型逐行照抄，再与库里的文字比对。
+
+- **查什么**：带控制字符或字体私有码位的块全查，其余块按 `LIBRARY_GATE_SAMPLE`（默认 12）等距抽样；
+  抽样块是「解析是否整体可信」的基线。
+- **怎么判**：相似度中位数低于 0.70 记 `fail`，有可修候选或低于 0.90 记 `warn`，否则 `ok`；
+  结果写在该书目录的 `quality.json`，作业记录里带 `quality` 字段。
+- **修什么**：只在差异片段是「可疑字符且替换长度不超过 4」时提候选，写进 `quality-plan.json`，
+  由 `tools/textrepair.py` 落成可回滚的 `text-repairs.json`。弯引号、连字符这类排版差异不算修复。
+- **离线怎么办**：`LIBRARY_GATE=off` 关掉。视觉服务不可达时门禁自动跳过并记一条 warning，不阻断入库。
+
+```powershell
+uv run tools/quality.py probe                          # 服务活着吗、模型名是什么
+uv run tools/quality.py check 6ab9a16b --limit 20      # 只看前 20 块，不写盘
+uv run tools/quality.py apply aae501c2 --dry-run       # 把候选转成侧车，先看要改哪些
+uv run tools/quality.py gold aae501c2                  # 用已确认的修复做回归
+```
 
 ### 开启语义检索
 

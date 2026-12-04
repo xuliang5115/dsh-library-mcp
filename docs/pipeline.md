@@ -59,6 +59,24 @@ skipping SSH entirely; the worker keeps its jobs under `LIBRARY_WORK_ROOT` (defa
 `catalog/gb10-queue/worker`). That machine still has to be POSIX — the worker serialises jobs with
 `fcntl`, so a native Windows host cannot be the parser.
 
+## Quality gate
+
+Parsing proves the bytes survived the trip, not that the text is right. After the index is rebuilt, the
+queue runs a gate (`tools/quality.py`):
+
+1. Blocks carrying control characters or private-use code points are all queued; clean blocks are sampled
+   evenly (`LIBRARY_GATE_SAMPLE`, default 12) to keep a baseline.
+2. Each block is cropped at 220 dpi from `source.pdf` (`tools/crop.py`) and transcribed by a local vision
+   model through an OpenAI-compatible endpoint.
+3. The transcription is compared with the stored text. Median similarity below 0.70 is `fail`, a repairable
+   disagreement or a score below 0.90 is `warn`.
+4. Repair candidates are limited to suspect characters with a replacement of four characters or less, and
+   each carries enough surrounding context to occur once. They are written as `quality-plan.json` and can
+   become a `text-repairs.json` side-car, which stays reviewable and reversible.
+
+The verdict lands in `quality.json` beside the parse and in the job record. A missing vision service is a
+warning, never a blocked ingest; `LIBRARY_GATE=off` disables the gate entirely.
+
 ## Parsed-text quality
 
 Two classes of damage are common in MinerU output for books produced with TeX fonts:

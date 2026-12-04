@@ -251,6 +251,25 @@ def coverage(db, refresh=False):
     return value
 
 
+def vector_note(count, dense=4096):
+    """Say when the in-memory exact search stops being comfortable.
+
+    Exact cosine over every vector is what makes search miss nothing; it costs
+    count * dim * 4 bytes of RAM per process. These are the points where that
+    stops being free, not hard limits.
+    """
+    megabytes = count * dense / 2**20
+    if count >= 500_000:
+        return (f"{megabytes:.0f} MB per process: time to switch to an approximate "
+                "index (HNSW or IVF) and keep this exact path for spot checks.")
+    if count >= 200_000:
+        return (f"{megabytes:.0f} MB per process: store vectors as float16 or mmap them "
+                "before adding many more documents.")
+    if count >= 50_000:
+        return f"{megabytes:.0f} MB per process: exact search is still comfortable."
+    return f"{megabytes:.0f} MB per process: nothing to do."
+
+
 def search_mode():
     """How search is answering right now: hybrid when the vector layer is reachable."""
     try:
@@ -586,12 +605,15 @@ def main():
                 elif args.command=="verify":
                     result=verify(db,args.document,args.number,args.quote)
                 elif args.command=="doctor":
+                    vectors=db.execute("SELECT COUNT(*) FROM vectors").fetchone()[0] \
+                        if db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='vectors'").fetchone()[0] \
+                        else 0
                     result={"root":str(ROOT),"database":str(DB),"database_exists":DB.exists(),
                             "source":str(SOURCE),"coverage":coverage(db,refresh=True),
                             "search_mode":search_mode(),
-                            "vectors":db.execute("SELECT COUNT(*) FROM vectors").fetchone()[0]
-                            if db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='vectors'").fetchone()[0]
-                            else 0}
+                            "vectors":vectors,
+                            "vector_memory_mb":round(vectors*4096/2**20,1),
+                            "vector_note":vector_note(vectors)}
                 else:
                     result={"coverage":coverage(db),"documents":documents(db)}
         print(json.dumps(result,ensure_ascii=False,indent=2))

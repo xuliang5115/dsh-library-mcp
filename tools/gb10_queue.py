@@ -201,6 +201,34 @@ def build_vectors(dest):
         logging.warning("vectors skipped %s %s", dest.name[:16], exc)
 
 
+def build_quality(dest):
+    """Ask the local vision model whether the parse matches the page; never blocks the job.
+
+    Returns the gate's verdict ("ok" / "warn" / "fail" / "empty") or None when the
+    gate is switched off or the model is unreachable.
+    """
+    mode = str(knowledge.setting("LIBRARY_GATE", "on")).strip().lower()
+    if mode in ("off", "0", "no", "false"):
+        return None
+    try:
+        import quality
+        health = quality.probe()
+        if not health.get("ok"):
+            logging.info("quality skipped %s no vision service at %s", dest.name[:16], health.get("endpoint"))
+            return None
+        sample = int(knowledge.setting("LIBRARY_GATE_SAMPLE", 12))
+        payload = quality.check(dest.name, sample=sample, write=True)
+        if payload.get("flagged"):
+            logging.info("quality repairs %s %s proposed", dest.name[:16], payload["flagged"])
+        logging.info("quality %s %s checked=%s suspect=%s weak=%s",
+                     dest.name[:16], payload["verdict"], payload["checked"],
+                     payload.get("suspect_blocks"), payload.get("weak"))
+        return payload["verdict"]
+    except Exception as exc:
+        logging.warning("quality skipped %s %s", dest.name[:16], exc)
+        return None
+
+
 def process(path):
     signature = stamp(path)
     if not signature[0]:
@@ -237,8 +265,9 @@ def process(path):
             raise
         build_index(dest)
         build_vectors(dest)
+        gate = build_quality(dest)
         job.update(state="done", result=str(dest.relative_to(ROOT)), original=str(original.relative_to(ROOT)),
-                   pages=manifest["pages"], seconds=manifest["seconds"])
+                   pages=manifest["pages"], seconds=manifest["seconds"], quality=gate)
         logging.info("done %s %s", sha[:16], job["result"])
     except ParserError as exc:
         job.update(state="failed", error=str(exc))
