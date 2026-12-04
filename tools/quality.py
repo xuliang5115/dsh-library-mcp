@@ -208,6 +208,12 @@ def doc_of(prefix: str) -> dict:
     """
     document = bookindex.document(prefix)
     document["sha256"] = Path(document["folder"]).name.rstrip("/")
+    # bookindex hands out folders relative to the library root, which only works when
+    # the caller happens to sit in that directory. Anchor them once, here.
+    for field in ("folder", "folder_path"):
+        value = document.get(field)
+        if value and not Path(value).is_absolute():
+            document[field] = str(knowledge.ROOT / value)
     return document
 
 
@@ -240,7 +246,11 @@ def candidates(prefix: str, kinds=("text", "ref_text", "table", "equation"),
 # ---------------------------------------------------------------- comparison
 
 QUOTES = str.maketrans({"\u201c": chr(34), "\u201d": chr(34), "\u2018": chr(39),
-                      "\u2019": chr(39), "\u2212": "-", "\u2013": "-", "\u2014": "-"})
+                      "\u2019": chr(39), "\u2212": "-", "\u2013": "-", "\u2014": "-",
+                      # full-width forms the model tends to "correct" in Chinese text
+                      "\uff0c": ",", "\u3002": ".", "\uff1a": ":", "\uff1b": ";",
+                      "\uff08": "(", "\uff09": ")", "\uff01": "!", "\uff1f": "?",
+                      "\u3001": ","})
 
 
 def cosmetic_only(old: str, new: str) -> bool:
