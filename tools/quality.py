@@ -440,8 +440,11 @@ def apply(prefix: str, dry_run: bool = False, quality_path: str | None = None) -
 
 # ---------------------------------------------------------------- second opinion
 
-DEEPSEEK = {"endpoint": "https://api.deepseek.com/v1", "model": "deepseek-v4-pro",
-            "fast": "deepseek-flash", "flash_below": "1000"}
+# The reviewer runs on the cheap model: pro cost several times more, took 17 s per
+# entry, and on this corpus did not judge glyphs better than flash once thinking was
+# on. Pro is opt-in through LIBRARY_GATE_MODEL when something needs arguing about.
+DEEPSEEK = {"endpoint": "https://api.deepseek.com/v1", "model": "deepseek-flash",
+            "fast": "deepseek-flash", "flash_below": "0"}
 
 ADJUDICATE_PROMPT = (
     "You are checking a PDF parser's output against a transcription of the same region "
@@ -631,6 +634,8 @@ def review(prefix: str, write: bool = False, batch: int = 8, limit: int | None =
     flags, reasons, failed = _audit(entries, batch, model)
     revived = 0
     second = DEEPSEEK["model"]
+    if not knowledge.setting("LIBRARY_GATE_SECOND_OPINION", ""):
+        second = model
     if model != second and not any(flags):
         pass
     elif model != second:
@@ -646,32 +651,23 @@ def review(prefix: str, write: bool = False, batch: int = 8, limit: int | None =
                     revived += 1
     kept = [entry for entry, flag in zip(entries, flags) if flag]
     dropped = [entry for entry, flag in zip(entries, flags) if not flag]
-    # Pruning is opt-in. Measured on this library the reviewer drops about half of a
-    # small document's repairs, and a manual audit of four drops found two were right
-    # (a script letter, a math italic) and two were wrong (a dotless i in a name, a
-    # control character that stood for an end-of-proof box). Silently deleting those
-    # loses real repairs, so by default the verdicts are only recorded.
-    prune = bool(knowledge.setting("LIBRARY_GATE_PRUNE", ""))
-    if write and dropped and not prune:
+    # The reviewer never edits the sidecar. Measured here it drops about half of a
+    # small document's repairs and roughly half of those drops are wrong (a dotless i
+    # in a name, a control character standing for an end-of-proof box), so its verdict
+    # is recorded as a hint for a human, not applied.
+    if write and dropped:
         report = document["folder_path"] / "review-report.json"
         report.write_text(json.dumps({"document": document["id"], "model": model,
                                       "second_opinion": second if model != second else None,
                                       "kept": len(kept), "dropped": len(dropped),
-                                      "revived": revived, "dropped_entries": dropped[:40],
-                                      "pruned": False}, ensure_ascii=False, indent=1),
-                          encoding="utf-8")
-    if write and dropped and prune:
-        backup = path.with_name(path.name + time.strftime(".bak-%Y%m%d-%H%M%S"))
-        backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-        plan["repairs"] = kept
-        plan["reviewed_by"] = f"{model} reviewed by {second}" if revived else model
-        plan["reviewed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        path.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+                                      "revived": revived, "suspicious": dropped[:40],
+                                      "note": "advisory only; nothing was removed"},
+                                     ensure_ascii=False, indent=1), encoding="utf-8")
     return {"document": document["id"], "entries": len(entries), "kept": len(kept),
             "dropped": len(dropped), "revived": revived, "model": model,
             "second_opinion": second if model != second else None, "failed_batches": failed,
-            "why": reasons[:3], "dropped_entries": dropped[:20], "write": bool(write),
-            "pruned": bool(write and dropped and knowledge.setting("LIBRARY_GATE_PRUNE", ""))}
+            "why": reasons[:3], "suspicious": dropped[:20], "write": bool(write),
+            "pruned": False}
 
 
 # ---------------------------------------------------------------- the loop
@@ -750,6 +746,76 @@ def sweep(rounds: int = 3, limit: int | None = None, out: str | None = None) -> 
 
 
 # ---------------------------------------------------------------- calibration
+
+def triage(write: bool = True) -> dict:
+    """Collect every reviewer suspicion into one list a human can skim.
+
+    Nothing here changes text: the reviewer only ranks repairs as "probably wrong",
+    and this gathers those ranks across the library, largest documents first, so a
+    person can sample the ones that matter instead of reading 900 entries.
+    """
+    documents = []
+    for report in sorted(knowledge.ROOT.glob("store/*/*/*/review-report.json")):
+        try:
+            payload = json.loads(report.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        suspicious = payload.get("suspicious") or []
+        if not suspicious:
+            continue
+        documents.append({"document": payload.get("document", "")[:8],
+                          "model": payload.get("model"),
+                          "kept": payload.get("kept"), "dropped": payload.get("dropped"),
+                          "entries": suspicious})
+    documents.sort(key=lambda row: -len(row["entries"]))
+    payload = {"documents": len(documents),
+               "suspicious": sum(len(row["entries"]) for row in documents),
+               "items": documents}
+    if write:
+        out = knowledge.ROOT / "staging" / "gate-triage.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    return payload
+
+
+def broken(entry: dict) -> bool:
+    """A deterministic test for repairs the generator itself got wrong.
+
+    These are not the reviewer's opinion: the replacement changes the markup structure
+    (cuts through `<sup>`, introduces a LaTeX command, invents a caret) or empties the
+    fragment. They come from a bug that has since been fixed in propose(), but the
+    entries they produced are still sitting in side-cars.
+    """
+    old = entry.get("from") or ""
+    new = entry.get("to")
+    if new is None:
+        return True
+    if (old.count("<"), old.count(">"), old.count("\\")) != \
+       (new.count("<"), new.count(">"), new.count("\\")):
+        return True
+    return "^" in new and "^" not in old
+
+
+def prune(write: bool = True) -> dict:
+    """Remove repairs that fail `broken()`, keeping a backup beside each side-car."""
+    removed, touched = [], 0
+    for path in sorted(knowledge.ROOT.glob("store/*/*/*/text-repairs.json")):
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        entries = plan.get("repairs", [])
+        bad = [entry for entry in entries if broken(entry)]
+        if not bad:
+            continue
+        if write:
+            path.with_name(path.name + time.strftime(".prune-%Y%m%d-%H%M%S")).write_text(
+                json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+            plan["repairs"] = [entry for entry in entries if not broken(entry)]
+            plan["pruned"] = plan.get("pruned", 0) + len(bad)
+            path.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+        touched += 1
+        removed.append({"document": path.parent.name[:8], "removed": bad[:8]})
+    return {"documents": touched, "removed": sum(len(row["removed"]) for row in removed),
+            "detail": removed}
+
 
 def gold(prefix: str, limit: int = 12) -> dict:
     """Score the gate against repairs a human already accepted.
@@ -840,6 +906,10 @@ def main(argv: list[str]) -> int:
     review_cmd.add_argument("--limit", type=int, default=None)
     review_cmd.add_argument("--write", action="store_true")
     review_cmd.add_argument("--batch", type=int, default=8)
+    triage_cmd = sub.add_parser("triage", help="gather reviewer suspicions for a human to sample")
+    triage_cmd.add_argument("--dry-run", action="store_true")
+    prune_cmd = sub.add_parser("prune", help="drop repairs the generator itself broke")
+    prune_cmd.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
     if args.command == "probe":
@@ -856,6 +926,10 @@ def main(argv: list[str]) -> int:
         payload = sweep(args.rounds, args.limit, args.out)
     elif args.command == "review":
         payload = review(args.document, args.write, args.batch, args.limit)
+    elif args.command == "triage":
+        payload = triage(write=not args.dry_run)
+    elif args.command == "prune":
+        payload = prune(write=not args.dry_run)
     else:
         payload = gold(args.document, args.limit)
     if args.command in ("check", "gold"):

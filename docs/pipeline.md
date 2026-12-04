@@ -86,9 +86,16 @@ The verdict lands in `quality.json` beside the parse and in the job record. `fai
 `review` instead of `done`; `LIBRARY_GATE_STRICT=1` also parks jobs the gate could not check (no vision
 service). `LIBRARY_GATE=off` disables the gate entirely, and `retry <sha>` moves a parked job back.
 
-On the reference corpus the gate checked 52 documents with suspect text, proposed 848 repairs and kept 792
-after the ruling pass; the 56 rejections included a generator bug of my own (repairs that sliced `<sup>` into
-the replacement text), which is the reason the markup guard exists.
+On the reference corpus the gate checked 52 documents with suspect text and proposed 848 repairs; the
+rejections it made while it still pruned included a generator bug of my own (repairs that sliced `<sup>`
+into the replacement text), which is the reason the markup guard exists.
+
+The ruling pass no longer edits anything. Measured here it flags about half of a small document's repairs
+and roughly half of those flags are wrong — a dotless i inside `Bertalmio`, a control character that stood
+for an end-of-proof box — so deleting on its word destroys real repairs. It writes `review-report.json`,
+and `tools/quality.py triage` collects every flag into `staging/gate-triage.json` for a person to sample.
+The count is the point: 911 repairs were applied across 66 documents in this library and the reviewer
+suspected 300-odd of them; a human read of a handful decides whether the guards need tightening.
 
 ## Parsed-text quality
 

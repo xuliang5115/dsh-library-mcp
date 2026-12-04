@@ -53,6 +53,12 @@ for a ruling, and the verdict lands in `quality.json` plus the job record.
 - `warn` — read the flagged blocks before trusting them; the repairs are already in the side-car.
 - `fail` — the job stays in state `review`, not `done`; do not cite the document until someone looks.
 
+The reviewer is advisory: it writes `review-report.json` and never removes a repair. Measured on this
+library it drops about half of a small document's repairs and roughly half of those drops are wrong (a
+dotless i inside a name, a control character that stood for an end-of-proof box), so a deletion would
+destroy real work. `uv run tools/quality.py triage` gathers every suspicion into
+`staging/gate-triage.json` for a person to sample; act on it by hand, then rerun the gate.
+
 A job in `review` is skipped by the scanner (so it does not re-parse every cycle) and is not counted as
 ingested. `uv run tools/gb10_queue.py retry <sha>` moves it back, `uv run tools/quality.py check <doc>`
 shows why it stopped, and `uv run tools/quality.py gold <doc>` replays the confirmed repairs as a

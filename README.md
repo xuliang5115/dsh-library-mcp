@@ -217,6 +217,9 @@ uv run --python 3.11 tools/gb10_queue.py run
 - **谁来裁决**：每条候选都交文本模型复核——便宜的先判（`deepseek-flash`），它想丢的再审一遍
   （`deepseek-v4-pro`）。这两个模型看不了图，只能读文本，所以分工是：本地视觉模型负责「看」，
   DeepSeek 负责「判」。**思考模式必须开着**：关掉后连 v4-pro 都会误丢 21% 的人工确认修复。
+- **复核只出报告，不删修复**：文本模型把「可疑条目」写进 `review-report.json`，侧车一个字不动。
+  实测它会把小文档近一半的修复判为可疑，而其中约一半是误杀（人名里的无点 ı、代表证毕的方框），
+  自动删除等于丢真修复。要看清单跑 `uv run tools/quality.py triage`，攒出 `staging/gate-triage.json` 供人抽查。
 - **判完去哪**：`fail` 的作业不再记 `done`，而是停在 `review` 等人工重试；视觉服务不可达时只是跳过，
   `LIBRARY_GATE_STRICT=1` 才会一起拦下。`LIBRARY_GATE=off` 关掉整道门禁。
 
