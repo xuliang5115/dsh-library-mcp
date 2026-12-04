@@ -239,6 +239,20 @@ def candidates(prefix: str, kinds=("text", "ref_text", "table", "equation"),
 
 # ---------------------------------------------------------------- comparison
 
+QUOTES = str.maketrans({"\u201c": chr(34), "\u201d": chr(34), "\u2018": chr(39),
+                      "\u2019": chr(39), "\u2212": "-", "\u2013": "-", "\u2014": "-"})
+
+
+def cosmetic_only(old: str, new: str) -> bool:
+    """True when the only difference is quote or dash style.
+
+    The page may well print a curly quote where the parse kept a straight one, but
+    rewriting the text changes nothing a reader can use, and inside LaTeX it can
+    break the math. These never count as repairs.
+    """
+    return old != new and old.translate(QUOTES) == new.translate(QUOTES)
+
+
 def propose(stored: str, seen: str, span: tuple[int, int], other: tuple[int, int]) -> list[dict]:
     """Turn one diff span into a repair, widened until it is unique in the block.
 
@@ -256,7 +270,7 @@ def propose(stored: str, seen: str, span: tuple[int, int], other: tuple[int, int
         return []
     if not SUSPECT.search(old) and len(old) > 2:
         return []
-    if (old, new) in COSMETIC:
+    if (old, new) in COSMETIC or cosmetic_only(old, new):
         return []
     # A replacement must not straddle markup. One document's entire plan was twelve
     # repairs that cut through <sup>, turning `δ\x07<sup>P</sup>` into `δ^p>P</sup>`.
