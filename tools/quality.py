@@ -445,13 +445,20 @@ DEEPSEEK = {"endpoint": "https://api.deepseek.com/v1", "model": "deepseek-v4-pro
 
 ADJUDICATE_PROMPT = (
     "You are checking a PDF parser's output against a transcription of the same region "
-    "made by a vision model. The transcription may itself be wrong. The stored text may "
-    "contain characters that a broken font encoding left behind. You get, for one block, "
-    "the stored text, the transcription, and candidate repairs as JSON. Decide, for each "
-    "candidate, whether it makes the text match the page. Reply with JSON only: "
+    "made by a vision model. The transcription may itself be wrong, and the stored text "
+    "may contain characters a broken font encoding left behind. You get, for one block, "
+    "the stored text, the transcription, and candidate repairs as JSON: each candidate "
+    "replaces one fragment with another. Reply with JSON only: "
     '{"keep": [<index>, ...], "drop": [<index>, ...], "why": "<one short sentence>"}. '
-    "Keep a candidate only if the replacement is clearly the character the page shows. "
-    "Drop anything that is a typographic preference, a guess, or a change of meaning."
+    "KEEP a candidate when it restores a character the page really prints but the stored "
+    "text lost or encoded differently: an accented or dotless letter in a name, a Greek "
+    "or script letter standing where a Latin one appeared, a control character that "
+    "carries a symbol such as a degree sign, a minus, a bracket or an end-of-proof box, a "
+    "superscript digit, a ligature. Notation may differ in style as long as the meaning "
+    "is the same. "
+    "DROP a candidate when it changes a number, a variable, an identifier or a formula, "
+    "when it adds text the transcription did not show, when it only moves punctuation "
+    "around, or when you cannot tell which side the page supports."
 )
 
 
@@ -639,7 +646,21 @@ def review(prefix: str, write: bool = False, batch: int = 8, limit: int | None =
                     revived += 1
     kept = [entry for entry, flag in zip(entries, flags) if flag]
     dropped = [entry for entry, flag in zip(entries, flags) if not flag]
-    if write and dropped:
+    # Pruning is opt-in. Measured on this library the reviewer drops about half of a
+    # small document's repairs, and a manual audit of four drops found two were right
+    # (a script letter, a math italic) and two were wrong (a dotless i in a name, a
+    # control character that stood for an end-of-proof box). Silently deleting those
+    # loses real repairs, so by default the verdicts are only recorded.
+    prune = bool(knowledge.setting("LIBRARY_GATE_PRUNE", ""))
+    if write and dropped and not prune:
+        report = document["folder_path"] / "review-report.json"
+        report.write_text(json.dumps({"document": document["id"], "model": model,
+                                      "second_opinion": second if model != second else None,
+                                      "kept": len(kept), "dropped": len(dropped),
+                                      "revived": revived, "dropped_entries": dropped[:40],
+                                      "pruned": False}, ensure_ascii=False, indent=1),
+                          encoding="utf-8")
+    if write and dropped and prune:
         backup = path.with_name(path.name + time.strftime(".bak-%Y%m%d-%H%M%S"))
         backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
         plan["repairs"] = kept
@@ -649,7 +670,8 @@ def review(prefix: str, write: bool = False, batch: int = 8, limit: int | None =
     return {"document": document["id"], "entries": len(entries), "kept": len(kept),
             "dropped": len(dropped), "revived": revived, "model": model,
             "second_opinion": second if model != second else None, "failed_batches": failed,
-            "why": reasons[:3], "dropped_entries": dropped[:20], "write": bool(write)}
+            "why": reasons[:3], "dropped_entries": dropped[:20], "write": bool(write),
+            "pruned": bool(write and dropped and knowledge.setting("LIBRARY_GATE_PRUNE", ""))}
 
 
 # ---------------------------------------------------------------- the loop
@@ -669,7 +691,7 @@ def iterate(prefix: str, rounds: int = 3, sample: int = 0) -> dict:
         history.append(step)
         if not payload["flagged"]:
             break
-        added = apply(prefix)["result"].get("applied", 0)
+        added = int(apply(prefix).get("applied") or 0)
         step["applied"] = added
         if not added:
             break
