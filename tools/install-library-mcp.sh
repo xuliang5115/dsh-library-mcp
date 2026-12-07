@@ -30,11 +30,21 @@ template="$bundle/cordis.patch.template.yml"
 target="$bundle/cordis.patch.yml"
 [ -e "$template" ] || { echo "missing template: $template" >&2; exit 1; }
 
+t2w_root=${T2W_ROOT:-}
+t2w_exe=${T2W_EXE:-}
+if [ -z "$t2w_exe" ] && [ -n "$t2w_root" ] && [ -x "$t2w_root/dist/cli/t2w.exe" ]; then
+  t2w_exe="$t2w_root/dist/cli/t2w.exe"
+fi
+
 sed -e "s|__PYTHON__|$LIBRARY_PYTHON|g" \
     -e "s|__MCP_SCRIPT__|$mcp|g" \
     -e "s|__ROOT__|$root|g" \
     -e "s|__DB__|$db|g" \
     -e "s|__SOURCE__|$source_dir|g" \
+    -e "s|__T2W_MCP_SCRIPT__|$root/tools/t2w_mcp.py|g" \
+    -e "s|__T2W_ROOT__|$t2w_root|g" \
+    -e "s|__T2W_EXE__|$t2w_exe|g" \
+    -e "s|__T2W_PYTHON__|$LIBRARY_PYTHON|g" \
     "$template" > "$target"
 
 echo "wrote $target"
@@ -43,6 +53,7 @@ echo "  script : $mcp"
 echo "  root   : $root"
 echo "  db     : $db"
 echo "  source : ${source_dir:-<unset>}"
+echo "  t2w    : ${t2w_root:-<unset>}"
 echo
 echo "Next: install (or re-install) the bundle, then reload the session:"
 echo "  plugin_manager action=install_bundle target=\"file:$bundle\""

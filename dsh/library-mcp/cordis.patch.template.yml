@@ -4,15 +4,34 @@
       config:
         serverName: library
         transport: stdio
-        command: __PYTHON__
+        command: '__PYTHON__'
         args:
           - -X
           - utf8
           - -B
-          - __MCP_SCRIPT__
-        cwd: __ROOT__
+          - '__MCP_SCRIPT__'
+        cwd: '__ROOT__'
         env:
-          LIBRARY_ROOT: __ROOT__
-          LIBRARY_DB: __DB__
-          LIBRARY_SOURCE: "__SOURCE__"
+          LIBRARY_ROOT: '__ROOT__'
+          LIBRARY_DB: '__DB__'
+          LIBRARY_SOURCE: '__SOURCE__'
+        failOnStartupError: false
+    # 公式工具：把 t2w 的 CLI 包装成 MCP 工具（t2w_tools / t2w_generate / t2w_check / t2w_describe）。
+    # 与文献服务同一个 bundle，一次安装两个 server：library 查文献，t2w 写公式。
+    - id: t2w-mcp
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: t2w
+        transport: stdio
+        command: '__PYTHON__'
+        args:
+          - -X
+          - utf8
+          - -B
+          - '__T2W_MCP_SCRIPT__'
+        cwd: '__ROOT__'
+        env:
+          T2W_ROOT: '__T2W_ROOT__'
+          T2W_EXE: '__T2W_EXE__'
+          T2W_PYTHON: '__T2W_PYTHON__'
         failOnStartupError: false

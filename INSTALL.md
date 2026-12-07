@@ -104,6 +104,14 @@ pwsh -File tools/install-library-mcp.ps1
 
 **DeepSeek Harness 配 `dsh-mcp-tools`：** 设置 → MCP → 添加服务器 → 传输 `stdio`，命令 `uv`，参数 `run --quiet --directory <checkout> tools/knowledge_mcp.py`，工作目录留空。保存前点「测试连接」，应报六个工具。
 
+**加上公式工具（可选）：** 同一个 bundle 里还有第二个服务 `t2w`，把 t2w 的公式 CLI 暴露成 `t2w_tools` / `t2w_generate` / `t2w_check` / `t2w_describe`。渲染配置时指一下 t2w 的检出目录：
+
+```powershell
+pwsh -File tools/install-library-mcp.ps1 -T2wRoot D:\path\to\t2w
+```
+
+也可以用环境变量 `T2W_ROOT`（或写进 `library.env`）。没有 `dist\cli\t2w.exe` 时服务改用 `python -m t2w`，需要该解释器装有 `python-docx`、`lxml`、`Pillow`、`olefile`。任意 MCP 客户端手写配置的写法见 README「顺手把公式也接上」。
+
 ## 7 · 验收
 
 | 检查 | 期望 |
@@ -113,6 +121,7 @@ pwsh -File tools/install-library-mcp.ps1
 | MCP `search "某主题"` | 带 `mode` 的页块，含 `pdf_page` |
 | 对一句你确定存在的原话调 `verify` | `exact`，页码正确 |
 | 对同一页调 `page` | 该页正文与 LaTeX |
+| MCP `t2w_tools` | 返回 t2w 的输入 schema 与命令表 |
 
 只有 `verify` 判 `exact` 的引文才可信。`partial` 与 `moved` 说明引文或页码不对，`missing` 说明这句不在库里。
 
