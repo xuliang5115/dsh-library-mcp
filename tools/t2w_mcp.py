@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""MCP (stdio) server for t2w: LaTeX -> editable MathType equations inside Word.
+"""MCP (stdio) server for t2w: LaTeX -> editable equation objects inside Word.
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout, same shape as knowledge_mcp.py.
 The contract lives in the CLI itself (`t2w tools`): this server only marshals a
@@ -14,7 +14,7 @@ Locating the CLI (first hit wins):
   1. T2W_EXE        absolute path to t2w.exe
   2. T2W_ROOT/dist/cli/t2w.exe
   3. T2W_PYTHON (or this interpreter) with `-m t2w`, working directory T2W_ROOT/src
-T2W_ROOT defaults to a sibling `mathtype-2` checkout next to this repository.
+T2W_ROOT defaults to a sibling `t2w` checkout next to this repository.
 """
 import json
 import os
@@ -44,8 +44,8 @@ TOOLS = [
     },
     {
         "name": "t2w_generate",
-        "description": "Render a spec into a DOCX whose equations are editable MathType (Equation.DSMT4) "
-                       "objects — double-clickable in Word, no Word or MathType needed to build it. "
+        "description": "Render a spec into a DOCX whose equations are editable OLE equation objects "
+                       "（Equation.DSMT4）— double-clickable in Word, and nothing but Python is needed. "
                        "Blocks are: {chapter|section, title, abstract}, {text}, {latex|mathml} for a "
                        "numbered display equation, {paragraph:[{text}|{latex}|{mathml}]} for a sentence "
                        "with inline equations. Offline, deterministic; the same spec yields the same file.",
@@ -56,7 +56,7 @@ TOOLS = [
                 "output": PATH,
                 "template": {"type": "string",
                              "description": "Base DOCX or a macro-free DOTX whose styles, page setup and "
-                                            "MathType numbering property are reused."},
+                                            "equation numbering property are reused."},
                 "at": {"type": "string",
                        "description": "Replace the single body paragraph whose text equals this string."},
                 "inline_at": {"type": "string",
@@ -96,7 +96,7 @@ def root():
     value = os.environ.get("T2W_ROOT")
     if value:
         return Path(value)
-    return Path(__file__).resolve().parent.parent.parent / "mathtype-2"
+    return Path(__file__).resolve().parent.parent.parent / "t2w"
 
 
 def command():
@@ -112,7 +112,7 @@ def command():
         python = os.environ.get("T2W_PYTHON") or sys.executable
         return ([python, "-B", "-m", "t2w"], str(source))
     raise ValueError(
-        "找不到 t2w：设置 T2W_ROOT 指向 mathtype-2 检出目录，或 T2W_EXE 指向 t2w.exe，"
+        "找不到 t2w：设置 T2W_ROOT 指向 t2w 检出目录，或 T2W_EXE 指向 t2w.exe，"
         "或先运行 tools/build-python.ps1 -Target cli。")
 
 
