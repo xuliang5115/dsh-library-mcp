@@ -447,8 +447,11 @@ def _status_action(args: dict) -> dict:
         if res:
             item["converted"] = res.get("converted")
             item["verified"] = res.get("verified", (res.get("verify") or {}).get("ok"))
-            item["docx"] = res.get("docx")
-            item["pdf"] = res.get("pdf")
+            if r.get("action") == "convert":
+                item["docx"] = res.get("dest")
+            else:
+                item["docx"] = res.get("docx")
+                item["pdf"] = res.get("pdf")
         jobs.append(item)
     return {"ok": True, "jobs": jobs}
 
