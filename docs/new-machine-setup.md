@@ -125,7 +125,7 @@ $py = "D:\backpack\dsh-library-mcp\.venv\Scripts\python.exe"   # 换成你的解
 **当前不行。**  `dsh-library-mcp` 目前是 GitHub 仓库 + Python MCP 服务，不是发布在 npm 上的 DSH 插件包：
 
 - `npm view dsh-library-mcp` 现在是 404（该名字未在 npm 发布）；
-- 本机 npm 未登录，无法替你发布；
+- 发布 npm 包需要对应 npm 账号的登录/令牌权限；
 - 仓库根目录也没有 `dsh.bundle` manifest（只有 `dsh/library-mcp` 这个 0.2.x 旧静态 bundle，把 `@deepseek-ai/dsh-mcp-client` 固定在 0.2.x，0.3+ 会被兼容检查禁用）。
 - DSH 的 **Plugins → Add plugin** 里输入裸名会按 npm 包名查找；找不到就装不上。
 
