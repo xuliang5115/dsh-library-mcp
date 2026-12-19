@@ -439,7 +439,18 @@ def _status_action(args: dict) -> dict:
     for jid, r in _JOBS.items():
         recs[jid] = dict(r)
     ordered = sorted(recs.values(), key=lambda r: r.get("created", ""), reverse=True)[:10]
-    return {"ok": True, "jobs": [_snapshot(r) for r in ordered]}
+    jobs = []
+    for r in ordered:
+        res = r.get("result") or {}
+        item = {k: r.get(k) for k in ("job_id", "action", "state", "created", "finished",
+                                      "src", "dest", "out_dir", "error") if r.get(k) is not None}
+        if res:
+            item["converted"] = res.get("converted")
+            item["verified"] = res.get("verified", (res.get("verify") or {}).get("ok"))
+            item["docx"] = res.get("docx")
+            item["pdf"] = res.get("pdf")
+        jobs.append(item)
+    return {"ok": True, "jobs": jobs}
 
 
 def call(args: dict) -> dict:
