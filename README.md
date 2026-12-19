@@ -46,7 +46,7 @@
 
 问「哪篇论文讲过这个方法」，一段命中摘要就能指路。要引公式或数值，还得知道它在哪一页、上下文怎么说。这个项目把 PDF 拆成按页的正文、公式和题注块，让 MCP 客户端用文档 ID、PDF 页码和块号找回出处。
 
-交互版能悬停、能一步步走完 search → verify：[在线打开](https://xuliang5115.github.io/dsh-library-mcp/architecture.html)｜[源码](docs/architecture.html)。页面是单文件、无外部依赖，拉下来直接双击也能看：
+交互版能悬停、能一步步走完 search → verify；[源码](docs/architecture.html)。仓库已设为私有，GitHub Pages 不再公开；克隆后直接双击本地的 `docs/architecture.html` 即可（单文件、无外部依赖）。仓库需有权限的 GitHub 账号克隆或下载：
 
 ```powershell
 gh repo clone xuliang5115/dsh-library-mcp
@@ -136,7 +136,7 @@ uv run --python 3.11 tools/gb10_queue.py run
 }
 ```
 
-用 Python 时把 `command` 设为解释器路径，`args` 设为 `["-X", "utf8", "-B", "/path/to/checkout/tools/knowledge_mcp.py"]`。DeepSeek Harness 0.3+ 用官方 **Connectors** 接入：**插件 → Connectors → 添加 MCP 服务器**，传输选 `stdio`，填解释器、参数、环境变量和工作目录（详见[安装指南][install]；也可以直接写 profile 的 `cordis.patch.yml` 行）。接上后调 `list_documents`，看 `documents` 和 `coverage` 是否是你预期的库。旧版 0.2.x 才需要 `tools/install-library-mcp.ps1` 生成的静态 mcp-client bundle。
+用 Python 时把 `command` 设为解释器路径，`args` 设为 `["-X", "utf8", "-B", "/path/to/checkout/tools/knowledge_mcp.py"]`。DeepSeek Harness 0.3+ 用官方 **Connectors** 接入：**插件 → Connectors → 添加 MCP 服务器**，传输选 `stdio`，填解释器、参数、环境变量和工作目录（详见[安装指南][install]；也可以直接写 profile 的 `cordis.patch.yml` 行）。接上后调 `list_documents`，看 `documents` 和 `coverage` 是否是你预期的库。旧版 0.2.x 才需要 `tools/install-library-mcp.ps1` 生成的静态 mcp-client bundle。**服务器名固定填 `library`**；字段填写、重启、7 个工具、旧 bundle 勿混用等坑见[Connectors 注意事项](docs/new-machine-setup.md#connector-notes)。
 
 ### 顺手把公式也接上
 

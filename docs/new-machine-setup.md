@@ -20,15 +20,17 @@
 
 ## 1 · 取代码
 
-仓库是公开的，HTTPS 即可：
+仓库已设为**私有**（仅个人使用），匿名访问会 404；克隆或用浏览器下载 ZIP 都需要有权限的 GitHub 账号授权。推荐使用 SSH（或先 `gh auth login` 再 `gh repo clone`）：
 
 ```powershell
 cd D:\backpack
-git clone https://github.com/xuliang5115/dsh-library-mcp.git
+gh repo clone xuliang5115/dsh-library-mcp
+# 或者：git clone git@github.com:xuliang5115/dsh-library-mcp.git
 cd dsh-library-mcp
 ```
 
-（也可以 GitHub → Code → Download ZIP 解压；不要下载带 `store/`、`library/`、`catalog/` 的旧数据到仓库里，数据目录应独立。）
+- 没有配 SSH 时：在 GitHub 网页登录后 → 仓库 → Code → Download ZIP；或 HTTPS clone 时用 Personal Access Token / Git Credential Manager。
+- 不要下载带 `store/`、`library/`、`catalog/` 的旧数据到仓库里，数据目录应独立。
 
 ## 2 · 准备 Python 环境
 
@@ -109,6 +111,24 @@ $py = "D:\backpack\dsh-library-mcp\.venv\Scripts\python.exe"   # 换成你的解
 5. 也可以直接写 profile 的 `cordis.patch.yml`（脚本化/无界面时）；示例见 [INSTALL.md](../INSTALL.md) 的「DeepSeek Harness 0.3+（官方 Connectors）」。
 6. 可选：`t2w` 作为**第二个**自定义 MCP 服务器添加（`tools\t2w_mcp.py`，环境变量 `T2W_*`），与 MathType 工具互不影响；不用就不加。
 
+<a id="connector-notes"></a>
+### 配置 Connectors 的注意事项
+
+- **入口与版本**：DeepSeek Harness 0.3+ 的官方 Connectors 目前是实验 bundle `@deepseek-ai/dsh-client-ui-connectors`；没有 Connectors 页时先在插件页启用它，必要时重启 DSH。不要再装/启用 `dsh-mcp-tools` 或旧的 `@local/dsh-library-mcp` bundle：旧的静态 `@deepseek-ai/dsh-mcp-client` 固定在 0.2.x，0.3+ 会被兼容检查禁用，残留的同名行也不要保留。
+- **服务器名固定 `library`**：工具前缀是 `mcp__library__*`，现有技能和 `AGENTS.md` 都按这个名字调用；换名会变成 `mcp__<name>__*`，必须同步修改所有说明。
+- **stdio 字段**：
+  - 命令必须是**绝对路径**的 Python 解释器（venv 用 `.venv\Scripts\python.exe`），且装好了 `numpy` 和 `tools\mathtype\requirements.txt`；不要只填 `python` 让 DSH 去猜 PATH。
+  - 参数是四个独立值：`-X`、`utf8`、`-B`、`<repo>\tools\knowledge_mcp.py`；不要把它们拼成一个字符串。
+  - 工作目录填 `LIBRARY_ROOT`；环境变量 `LIBRARY_ROOT`、`LIBRARY_DB`、`LIBRARY_SOURCE` 用绝对路径；可选 `LIBRARY_ML_URLS`、`LIBRARY_MATHTYPE_JOBS`。
+  - Connectors 里的环境变量**优先于**仓库根 `library.env`；两处只留一处为真源（或保持一致），避免“测试时 A 配置、Agent 跑 B 配置”。
+  - 手写 YAML 时用单引号包 Windows 路径（反斜杠不用转义）；行 id 用 `mcp-server-library`、`serverName: library`；不要同时在别处（另一行、旧 bundle、`servers:` 字典）再声明一个 `library`。
+- **测试连接**：保存后应显示 **7 个工具**。只有 6 个 → 跑的是旧代码或旧 MCP 进程；0 个 → 先手动跑 `python -X utf8 -B <repo>\tools\knowledge_mcp.py` 看 stderr，并跑 `tools\knowledge.py doctor`、`mathtype action="env"` 排查依赖/路径。
+- **改代码或配置后要重启 MCP 进程**：`library` 是 stdio 子进程，不会因改了 `knowledge_mcp.py`、`library.env`、MathType 脚本或环境变量而自动重载。改完后在 Connectors 里把该服务器关闭再打开、修改该行配置触发重建，或重启 DSH；只刷新页面不够。
+- **MathType 不另建服务器**：`mathtype` 已并入 `library`，不要再为它添加第二个 `library` 或重复 MCP；需要独立公式生成时才加 `t2w`（独立服务器，名 `t2w`，`T2W_*`）。
+- **工具调用超时**：`mathtype` 单次调用最多等 45 秒；DSH 默认工具超时通常够用，本机 profile 行配置为 `toolCallTimeoutMs: 120000`。任务未完成时用 `action="status"` 轮询，不是失败。
+- **私有仓库与数据分开**：`library.env` 被 `.gitignore` 排除，不要提交；PDF、索引、`catalog\mathtype-jobs\` 都在库目录，不在仓库里。换设备时仓库拉代码，库目录另拷或重建。
+- **其他 MCP 客户端**：通用 `mcpServers.library` 块同样用绝对路径 Python + `-X utf8 -B <repo>\tools\knowledge_mcp.py` + `LIBRARY_*`，行为与 Connectors 一致。
+
 ## 6 · 接上后验收
 
 在任意会话里依次让 Agent 调：
@@ -120,22 +140,15 @@ $py = "D:\backpack\dsh-library-mcp\.venv\Scripts\python.exe"   # 换成你的解
 - 需要时 `mathtype` `{action:"build", markdown:"...\\demo.md", out_dir:"..."}` → 返回 `job_id`，再用 `action:"status"` 轮询到 `state:"done"`（或 `run.log` 看原因）。
 - `mathtype` 的 `convert` / `build` 实际开始前要关闭 Word/MathType；每次任务结束工具只清理自己创建的隐藏自动化进程，不会动你正在编辑的 Word。
 
-## 7 · 「在插件里输入 `dsh-library-mcp` 能直接安装吗？」
+## 7 · 不在插件里按名安装，也不发布 npm
 
-**当前不行。**  `dsh-library-mcp` 目前是 GitHub 仓库 + Python MCP 服务，不是发布在 npm 上的 DSH 插件包：
+本项目只给自己用，**不走 npm 发布，也不做可在 Plugins 里输入 `dsh-library-mcp` 一键安装的 DSH 插件**。原因与边界：
 
-- `npm view dsh-library-mcp` 现在是 404（该名字未在 npm 发布）；
-- 发布 npm 包需要对应 npm 账号的登录/令牌权限；
-- 仓库根目录也没有 `dsh.bundle` manifest（只有 `dsh/library-mcp` 这个 0.2.x 旧静态 bundle，把 `@deepseek-ai/dsh-mcp-client` 固定在 0.2.x，0.3+ 会被兼容检查禁用）。
-- DSH 的 **Plugins → Add plugin** 里输入裸名会按 npm 包名查找；找不到就装不上。
-
-所以换设备目前请走上面第 5 步 **官方 Connectors**（约 2 分钟，且不依赖 npm 发布）。
-
-如果以后想做成“插件里输入 `dsh-library-mcp` 一键装”，需要另做两件事：
-1. 在仓库里增加真正的 DSH bundle 入口（Host 入口通过 `ctx.mcpManager.register` 启动 `tools/knowledge_mcp.py`，或提供一个配置面板/安装器），并声明 DSH 版本兼容；
-2. 用有发布权限的 npm 账号执行 `npm publish --access public`（或改为 GitHub 安装地址 / 本地目录安装）。
-
-即使做成插件，**Python 环境、MathType 7、Word、Pandoc 仍不会被 npm 自动安装**，仍然要执行第 2–4 步。需要的话可以把“DSH bundle + npm 发布”作为下一项任务单独做。
+- `dsh-library-mcp` 是 GitHub 仓库 + Python MCP 服务，不是 npm 上的 DSH bundle；仓库根目录也没有 `dsh.bundle` manifest（只有 `dsh/library-mcp` 这个 0.2.x 旧静态 bundle，0.3+ 会被兼容检查禁用）。
+- DSH 的 **Plugins → Add plugin** 输入裸名会按 npm 包名查找；`npm view dsh-library-mcp` 是 404，所以输入 `dsh-library-mcp` 装不上，以后也**不要**这样装。
+- 换设备请从 GitHub 取代码：`gh repo clone`、`git clone`，或登录 GitHub 后 Code → Download ZIP；然后按第 2–5 步装 Python 依赖、迁移库目录、用官方 Connectors 接入。**仓库已设为私有**，克隆或下载 ZIP 需要你的 GitHub 账号授权，匿名访问 404。
+- 不需要安装 `dsh-mathtype` 插件，也不需要旧 `dsh-mcp-tools`；MathType 已是 `library` 的第 7 个工具，只靠第 5 步的 Connectors 配置即可。
+- **Python 环境、MathType 7、Word、Pandoc 不会被 DSH 或 GitHub 自动安装**，第 2–4 步仍然要做；`library.env` 也不在仓库里。
 
 ## 8 · 排错速查
 
