@@ -29,13 +29,15 @@ TOOLS = [
     {
         "name": "search",
         "description": "Search page blocks by meaning and by keyword (BM25 + bge-m3 vectors, reciprocal rank "
-                       "fusion, optional cross-encoder rerank). Returns pdf_page, block, kind, section and a short "
-                       "excerpt for each hit. Use it to find where a topic is discussed, then read those pages.",
+                       "fusion, optional cross-encoder rerank). Returns the document ID, title, pdf_page, block, "
+                       "kind, section and a short excerpt for each hit. Use it to find where a topic is discussed, "
+                       "then read those pages.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "A topic, a question or 1-24 keywords. "
-                                                           "Natural-language questions work in hybrid mode."},
+                "query": {"type": "string", "description": "A topic, a natural-language question or keywords. "
+                                                           "Function words are ignored; at most 24 informative "
+                                                           "terms are used per query."},
                 "document": DOC,
                 "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
                 "mode": {"type": "string", "enum": ["hybrid", "bm25", "vector"], "default": "hybrid",
@@ -127,7 +129,7 @@ def connect():
 def call(name, args):
     with closing(connect()) as db:
         if name == "list_documents":
-            return {"coverage": knowledge.coverage(db), "documents": knowledge.documents(db)}
+            return {"coverage": knowledge.coverage(db, refresh=True), "documents": knowledge.documents(db)}
         if name == "search":
             limit = max(1, min(20, int(args.get("limit", 8))))
             mode = args.get("mode", "hybrid")

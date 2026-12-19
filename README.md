@@ -74,9 +74,9 @@ start docs/architecture.html        # macOS 用 open，Linux 用 xdg-open
 
 | 组件 | 职责 |
 | --- | --- |
-| MCP 服务 | `tools/knowledge_mcp.py` 用 stdio 提供六个文献工具，既能查已建好的库，也能投递新 PDF。同一个 bundle 还挂第二个服务 `tools/t2w_mcp.py`：把 t2w 的公式 CLI 包装成 MCP 工具，查完文献直接往 Word 里写公式。 |
+| MCP 服务 | `tools/knowledge_mcp.py` 用 stdio 提供六个文献工具，既能查已建好的库，也能投递新 PDF。另有一个服务 `tools/t2w_mcp.py`：把 t2w 的公式 CLI 包装成 MCP 工具，查完文献直接往 Word 里写公式；它在 DSH 里作为第二个自定义 MCP 服务器添加。 |
 | 页块索引 | `tools/knowledge.py` 查 SQLite：`passages` 表用 FTS5 做 BM25，`vectors` 表存页块向量。 |
-| 语义服务 | `tools/ml_service.py` 监听 `8077`，融合 BM25 与 bge-m3 排名，可用 bge-reranker-v2-m3 重排。服务或向量不可用时 `mode` 回落 `bm25`。 |
+| 语义服务 | `tools/ml_service.py` 监听 `8077`，提供 bge-m3 向量与重排；客户端融合 BM25 与向量排名，可用 bge-reranker-v2-m3 重排。服务或向量不可用时 `mode` 回落 `bm25`。 |
 | PDF 解析 | 队列把 `inbox/` 里的 PDF 交给 GPU 上的 MinerU，校验产物后归档到 `store/<ab>/<cd>/<sha256>/`；`bookindex.py` 另生成 `INDEX.md`。 |
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
@@ -135,7 +135,7 @@ uv run --python 3.11 tools/gb10_queue.py run
 }
 ```
 
-用 Python 时把 `command` 设为解释器路径，`args` 设为 `["-X", "utf8", "-B", "/path/to/checkout/tools/knowledge_mcp.py"]`。DeepSeek Harness 可以跑 `pwsh -File tools/install-library-mcp.ps1` 生成本机 bundle，再照[安装指南][install]接入。接上后调 `list_documents`，看 `documents` 和 `coverage` 是否是你预期的库。
+用 Python 时把 `command` 设为解释器路径，`args` 设为 `["-X", "utf8", "-B", "/path/to/checkout/tools/knowledge_mcp.py"]`。DeepSeek Harness 0.3+ 用官方 **Connectors** 接入：**插件 → Connectors → 添加 MCP 服务器**，传输选 `stdio`，填解释器、参数、环境变量和工作目录（详见[安装指南][install]；也可以直接写 profile 的 `cordis.patch.yml` 行）。接上后调 `list_documents`，看 `documents` 和 `coverage` 是否是你预期的库。旧版 0.2.x 才需要 `tools/install-library-mcp.ps1` 生成的静态 mcp-client bundle。
 
 ### 顺手把公式也接上
 
@@ -158,7 +158,7 @@ uv run --python 3.11 tools/gb10_queue.py run
 }
 ```
 
-`T2W_ROOT` 指向 t2w 的检出目录即可；`T2W_EXE` 可以留空，此时服务退回 `python -m t2w`（需要 `python-docx`、`lxml`、`Pillow`、`olefile`）。DSH 的 bundle 一次装两个服务，不必分别配置。
+`T2W_ROOT` 指向 t2w 的检出目录即可；`T2W_EXE` 可以留空，此时服务退回 `python -m t2w`（需要 `python-docx`、`lxml`、`Pillow`、`olefile`）。在 DeepSeek Harness 里把 `t2w` 作为第二个自定义 MCP 服务器添加，与 `library` 一样填 stdio 命令和 `T2W_*` 环境变量。
 
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
@@ -176,7 +176,7 @@ uv run --python 3.11 tools/gb10_queue.py run
 | `verify` | `document`、`pdf_page`、`quote` | 引文与页文比对，返回判定 `verdict` 和匹配分数。 |
 | `ingest` | `paths` | 接受 PDF 或目录的绝对路径，按 SHA-256 跳过已解析、已登记的文件；`dry_run` 只预览。 |
 
-`document` 用源 PDF 的 SHA-256 前缀，至少 8 位。`pdf_page` 从 1 开始，按 PDF 页面顺序。`search` 支持 `hybrid`、`bm25`、`vector`，`rerank: 0` 关闭重排。
+`document` 用源 PDF 的 SHA-256 前缀，工具输出统一为 8 位（输入接受至少 8 位的前缀）。`pdf_page` 从 1 开始，按 PDF 页面顺序。`search` 支持 `hybrid`、`bm25`、`vector`，`rerank: 0` 关闭重排。检索会忽略 `the`、`and`、`how` 等英文虚词；超过 24 个实词的长问句取前 24 个，不会因此报错。
 
 ### 核验引文
 

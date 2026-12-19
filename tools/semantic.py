@@ -180,6 +180,8 @@ def search(db, text, limit=8, doc_id=None, rerank_top=None):
     if not rows:
         return {"mode": "vector", "hits": [], "note": "no vectors stored; run tools/knowledge.py embed"}
     query = embed([text])[0]
+    metadata = {row["document"]: dict(row) for row in db.execute(
+        "SELECT substr(id,1,8) AS document, title, source FROM documents")}
     scores = matrix @ query.astype(np.float32)
     if doc_id:
         keep = np.array([row["id"] == doc_id for row in rows], dtype=bool)
@@ -190,8 +192,10 @@ def search(db, text, limit=8, doc_id=None, rerank_top=None):
     hits = []
     for index in order:
         row = rows[int(index)]
+        info = metadata.get(row["id"][:8], {})
         hits.append({"document": row["id"][:8], "pdf_page": row["pdf_page"], "block": row["block"],
                      "kind": row["kind"], "section": row["section"], "score": round(float(scores[index]), 4),
+                     "title": info.get("title", ""), "source": info.get("source", ""),
                      "excerpt": (row["body"] or "")[:600], "asset": row["asset"] or ""})
     mode = "vector"
     if rerank_top:

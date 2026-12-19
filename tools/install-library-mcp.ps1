@@ -1,4 +1,9 @@
-﻿# Render the library MCP bundle for THIS machine.
+# LEGACY (DeepSeek Harness 0.2.x): render the static mcp-client bundle for THIS machine.
+#
+# DeepSeek Harness 0.3+ uses the official Connectors MCP manager instead:
+#   Plugins -> Connectors -> Add MCP server (stdio), or add an
+#   @deepseek-ai/dsh-mcp-manager/server row to the profile's cordis.patch.yml.
+# This static bundle pins @deepseek-ai/dsh-mcp-client 0.2.x and is refused by 0.3+.
 #
 #   pwsh -File tools\install-library-mcp.ps1
 #   pwsh -File tools\install-library-mcp.ps1 -Python C:\path\to\python.exe -Root E:\lib
@@ -18,6 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
+Write-Warning 'DeepSeek Harness 0.3+ 请改用官方 Connectors 添加自定义 MCP；此脚本只生成 0.2.x 的静态 mcp-client bundle。'
 
 # library.env beside the checkout, then the environment, then built-in defaults.
 $config = @{}
@@ -105,6 +111,7 @@ Write-Host "  t2w    : $t2wMcp"
 Write-Host "  t2w根  : $(if ($T2wRoot) { $T2wRoot } else { '<未设置：公式工具不可用>' })"
 Write-Host "  t2w exe: $(if ($T2wExe) { $T2wExe } else { '<未打包，将用 python -m t2w>' })"
 Write-Host ''
-Write-Host 'Next: install (or re-install) the bundle, then reload the session:'
+Write-Host 'Legacy 0.2.x only: install (or re-install) the bundle, then reload the session:'
 Write-Host "  plugin_manager action=install_bundle target=`"file:$bundle`""
 Write-Host '  and verify with mcp__library__list_documents / mcp__t2w__t2w_tools'
+Write-Host 'DeepSeek Harness 0.3+: add a custom MCP server in Plugins -> Connectors instead.'

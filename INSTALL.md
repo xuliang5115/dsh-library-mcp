@@ -12,7 +12,7 @@
 | 一个库目录 | 放 PDF、解析产物和索引 | — |
 | 可选的 GPU 机器 | MinerU 把 PDF 变成页块 | 只有要投递 PDF 时才需要 |
 | 可选的 4.4 GB 显存或 CPU | bge-m3 与重排模型 | 只有要语义检索时才需要 |
-| 可选的 DeepSeek Harness | 一键 bundle，也可以换任意 MCP 客户端 | — |
+| 可选的 DeepSeek Harness 0.3+ | 用官方 Connectors 接入；也可以换任意 MCP 客户端 | — |
 
 其余都是标准库。向量要 `numpy`，页几何要 `pymupdf`，两者在 `knowledge.py` 里用 PEP 723 声明，`uv run` 会按需装。
 
@@ -78,7 +78,7 @@ uv run tools/knowledge.py doctor # search_mode 应变 hybrid
 
 ## 6 · 接客户端
 
-**前置插件。** 严格来说没有必须装的。DeepSeek Harness 自带 MCP 客户端；唯一可选的附加是 `dsh-mcp-tools`，它在设置页管理服务器与工具、保存前能测连接。可在应用的市场里装，或 `dshm_install id=dsh-mcp-tools`。其他客户端什么都不用装，直接说 stdio。
+**前置插件。** 不需要第三方 MCP 管理器。DeepSeek Harness 0.3+ 用官方 **Connectors** 新增、编辑、测试、开关自定义 MCP；其他客户端什么都不用装，直接说 stdio。
 
 **任意 MCP 客户端：**
 
@@ -95,22 +95,34 @@ uv run tools/knowledge.py doctor # search_mode 应变 hybrid
 }
 ```
 
-**DeepSeek Harness：** 先渲染本机配置，再装 bundle。
+**DeepSeek Harness 0.3+（官方 Connectors）：**
 
-```powershell
-pwsh -File tools/install-library-mcp.ps1
-# plugin_manager action=install_bundle target="file:<checkout>/dsh/library-mcp"
+1. 打开 **插件 → Connectors**（连接器）。这是官方实验 bundle；本机 profile 若没有该页，先在插件页启用 `@deepseek-ai/dsh-client-ui-connectors`。
+2. 点 **Add MCP server**（添加 MCP 服务器）：名称 `library`，传输 `stdio`，命令填 Python 解释器绝对路径，参数逐项填 `-X`、`utf8`、`-B`、`<checkout>\tools\knowledge_mcp.py`，工作目录填库根目录。
+3. 环境变量填 `LIBRARY_ROOT=<库根>`、`LIBRARY_DB=<库根>\catalog\knowledge.sqlite3`、`LIBRARY_SOURCE=<原始 PDF 目录>`。没有密钥；保存后点 **测试连接**，应显示 6 个工具。
+4. 保存后它是 profile patch 里的 `mcp-server-library` 行（`@deepseek-ai/dsh-mcp-manager/server`），以后在 Connectors 的自定义服务器区管理。
+
+也可以直接写 profile 的 `cordis.patch.yml`（适合脚本或无 UI 环境）：
+
+```yaml
+- insert:
+    - id: mcp-server-library
+      name: "@deepseek-ai/dsh-mcp-manager/server"
+      config:
+        serverName: library
+        transport: stdio
+        command: 'C:\path\to\python.exe'
+        args: ['-X', 'utf8', '-B', 'C:\path\to\dsh-library-mcp\tools\knowledge_mcp.py']
+        cwd: 'D:\path\to\library'
+        env:
+          LIBRARY_ROOT: 'D:\path\to\library'
+          LIBRARY_DB: 'D:\path\to\library\catalog\knowledge.sqlite3'
+          LIBRARY_SOURCE: 'D:\path\to\pdfs'
 ```
 
-**DeepSeek Harness 配 `dsh-mcp-tools`：** 设置 → MCP → 添加服务器 → 传输 `stdio`，命令 `uv`，参数 `run --quiet --directory <checkout> tools/knowledge_mcp.py`，工作目录留空。保存前点「测试连接」，应报六个工具。
+旧版 DeepSeek Harness 0.2.x 仍可用渲染脚本生成静态 bundle：`pwsh -File tools/install-library-mcp.ps1`，再 `plugin_manager action=install_bundle target="file:<checkout>/dsh/library-mcp"`。0.3+ 不要再用它：旧 bundle 把 `@deepseek-ai/dsh-mcp-client` 固定在 0.2.x，会被 0.3 的兼容检查禁用。
 
-**加上公式工具（可选）：** 同一个 bundle 里还有第二个服务 `t2w`，把 t2w 的公式 CLI 暴露成 `t2w_tools` / `t2w_generate` / `t2w_check` / `t2w_describe`。渲染配置时指一下 t2w 的检出目录：
-
-```powershell
-pwsh -File tools/install-library-mcp.ps1 -T2wRoot D:\path\to\t2w
-```
-
-也可以用环境变量 `T2W_ROOT`（或写进 `library.env`）。没有 `dist\cli\t2w.exe` 时服务改用 `python -m t2w`，需要该解释器装有 `python-docx`、`lxml`、`Pillow`、`olefile`。任意 MCP 客户端手写配置的写法见 README「顺手把公式也接上」。
+**加上公式工具（可选）：** `tools/t2w_mcp.py` 是第二个服务，把 t2w 的公式 CLI 暴露成 `t2w_tools` / `t2w_generate` / `t2w_check` / `t2w_describe`。在 Connectors 里同样添加一个名为 `t2w` 的自定义 MCP 服务器：解释器同 `library`，参数最后一项换成 `<checkout>\tools\t2w_mcp.py`，环境变量设 `T2W_ROOT`、`T2W_EXE`、`T2W_PYTHON`。没有 `dist\cli\t2w.exe` 时服务改用 `python -m t2w`，需要该解释器装有 `python-docx`、`lxml`、`Pillow`、`olefile`。任意 MCP 客户端手写配置的写法见 README「顺手把公式也接上」。
 
 ## 7 · 验收
 
@@ -134,6 +146,7 @@ pwsh -File tools/install-library-mcp.ps1 -T2wRoot D:\path\to\t2w
 | 客户端显示 0 个工具 | 服务启动即退出 | 手动跑那条命令看 stderr |
 | 第一次 `uv run` 要等约 40 秒 | 在下解释器和轮子 | 先跑一次预热，再接客户端 |
 | `verify` 返回 `partial` | 引文与库内文本不一致 | 按原文逐字引，或先用 `search` |
+| 作业 `done` 但 `quality` 是 `unchecked` | 视觉复核端点不可达（默认取 ML 主机的 8888 端口） | 启动视觉模型服务并设 `LIBRARY_VLM_URLS`；只需检索时也可设 `LIBRARY_GATE=off` |
 | 想重新入一篇但报 `already-parsed` | SHA-256 命中 | 删掉对应的 `store/<…>` 再投 |
 | `page` 里中文乱码 | 源 PDF 字体编码问题 | `tools/textrepair.py report/apply` |
 

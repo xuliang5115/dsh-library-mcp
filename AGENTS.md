@@ -16,7 +16,7 @@
 4. **建索引**：`… tools/knowledge.py rebuild`，再 `… tools/knowledge.py doctor`。`database_exists` 为 false 就停下报告，那是配置错，不是 bug。
 5. **加文献**：用户指了 PDF 才做。先 `… tools/ingest.py <paths> --dry-run`，把计划给用户看，确认后去掉 `--dry-run` 再跑。解析在后台，书一本约 40 分钟，不要等，告诉用户可以继续干别的。
 6. **语义层只按需做**：用户要求或机器有 GPU 时，才跑 `tools/fetch_models.py`、`tools/ml_service.py`、`knowledge.py embed`。之后 `doctor` 必须是 `search_mode: hybrid`；还是 `bm25` 就直说，不要报成功。
-7. **接客户端**：DeepSeek Harness 用 `pwsh -File tools/install-library-mcp.ps1` 渲染并安装 bundle；其他 MCP 客户端直接抄 [INSTALL.md](INSTALL.md) 里的 `mcpServers` 块。没有必须装的前置插件——Harness 自带客户端，其他客户端直接说 stdio。用户想要设置页管理和保存前测连接时，再推荐 `dsh-mcp-tools`。
+7. **接客户端**：DeepSeek Harness 0.3+ 用官方 **Connectors** 添加自定义 MCP（`@deepseek-ai/dsh-mcp-manager/server` 行；插件 → Connectors → 添加 MCP 服务器），不需要第三方 MCP 管理器或自建 bundle；Connectors 页默认是实验插件，没有该页时先在插件页启用 `@deepseek-ai/dsh-client-ui-connectors`。旧版 0.2.x 才用 `tools/install-library-mcp.ps1` 生成静态 mcp-client bundle。其他 MCP 客户端直接抄 [INSTALL.md](INSTALL.md) 里的 `mcpServers` 块。Harness 自带客户端，其他客户端直接说 stdio。
 8. **验收再汇报**：通过客户端调 `list_documents`，必须能看到 `coverage`；再对一句你确定存在的原话调 `verify`。汇报你实际看到的数字。
 
 ## 规则

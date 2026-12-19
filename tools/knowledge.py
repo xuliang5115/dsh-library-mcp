@@ -88,6 +88,33 @@ def terms(text):
             grams.append(token)
     return grams
 
+# Function words carry little retrieval signal and crowd out content words in a
+# long natural-language question. Kept deliberately short: method descriptions
+# use words such as "through", "before" and "using" too often to discard safely.
+_STOPWORDS = frozenset((
+    "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+    "can", "could", "did", "do", "does", "for", "from", "had", "has", "have",
+    "having", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in",
+    "into", "is", "it", "its", "may", "me", "might", "more", "most", "my", "no",
+    "nor", "not", "of", "on", "or", "our", "ours", "out", "over", "should", "so",
+    "some", "such", "than", "that", "the", "their", "them", "then", "there",
+    "these", "they", "this", "those", "to", "too", "under", "up", "was", "we",
+    "were", "what", "when", "where", "which", "while", "who", "whom", "why",
+    "will", "with", "would", "you", "your",
+))
+
+
+def query_terms(text, limit=24):
+    """Distinct searchable terms for a query, ignoring English function words.
+
+    A natural-language question can have more unique words than the keyword cap.
+    Dropping function words first keeps the informative words; if a query is
+    still longer, the first `limit` terms are used rather than rejecting it.
+    """
+    words = list(dict.fromkeys(terms(text)))
+    useful = [word for word in words if word not in _STOPWORDS]
+    return (useful or words)[:limit]
+
 def relative(path):
     return path.relative_to(ROOT).as_posix()
 
@@ -280,9 +307,9 @@ def search_mode():
 
 
 def search(db, text, limit, prefix):
-    words = list(dict.fromkeys(terms(text)))
-    if not words or len(words) > 24:
-        raise ValueError("Use one to 24 search terms")
+    words = query_terms(text, 24)
+    if not words:
+        raise ValueError("Use at least one search term")
     pattern = " AND ".join(f'"{word}"' for word in words)
     params = [pattern]
     where = ""
@@ -291,7 +318,7 @@ def search(db, text, limit, prefix):
         params.append(resolve_id(db,prefix))
     params.append(limit)
     return [dict(r) for r in db.execute("""
-        SELECT substr(d.id,1,16) AS document,d.title,d.source,
+        SELECT substr(d.id,1,8) AS document,d.title,d.source,
                p.pdf_page,p.block,p.kind,p.section,
                CASE WHEN p.kind='equation' THEN substr(p.body,1,600)
                     ELSE substr(snippet(passages,6,'[',']','…',35),1,600) END AS excerpt, p.asset
@@ -302,14 +329,16 @@ def search(db, text, limit, prefix):
 
 def hybrid(db, text, limit=8, doc_id=None, rerank_top=None):
     """BM25 and vector rankings merged with reciprocal rank fusion, then reranked."""
-    bm25 = search(db, text, max(limit * 4, 24), doc_id)
-    vectors = []
     full = None
     if doc_id:
-        try:
-            full = document(db, doc_id)["id"]
-        except (KeyError, ValueError, sqlite3.Error):
-            full = None
+        full = document(db, doc_id)["id"]
+    bm25 = search(db, text, max(limit * 4, 24), doc_id)
+    if not bm25:
+        # A long natural-language question rarely contains every content word in
+        # one block. Keep a keyword candidate set through OR matching so RRF still
+        # gets both signals; explicit `mode="bm25"` keeps all-term precision.
+        bm25 = any_terms(db, text, max(limit * 4, 24), full)
+    vectors = []
     try:
         import semantic
         if semantic.available():
@@ -321,17 +350,18 @@ def hybrid(db, text, limit=8, doc_id=None, rerank_top=None):
                 "note": "vector layer unavailable (no vectors or model service down)"}
     fused, order = {}, []
     for rank, hit in enumerate(bm25):
-        key = (hit["document"], hit["pdf_page"], hit["block"])
+        key = (str(hit["document"])[:8], hit["pdf_page"], hit["block"])
         if key not in fused:
             fused[key] = dict(hit, sources=["bm25"])
             order.append(key)
         fused[key]["bm25_rank"] = rank + 1
         fused[key]["rrf"] = fused[key].get("rrf", 0.0) + 1.0 / (60 + rank + 1)
     for rank, hit in enumerate(vectors):
-        key = (hit["document"], hit["pdf_page"], hit["block"])
+        key = (str(hit["document"])[:8], hit["pdf_page"], hit["block"])
         if key not in fused:
             fused[key] = {"document": hit["document"], "pdf_page": hit["pdf_page"],
                           "block": hit["block"], "kind": hit["kind"], "section": hit["section"],
+                          "title": hit.get("title", ""), "source": hit.get("source", ""),
                           "excerpt": hit["excerpt"], "asset": hit["asset"], "sources": []}
             order.append(key)
         fused[key]["sources"].append("vector")
@@ -379,7 +409,7 @@ def page(db, prefix, number, first, count):
 def documents(db):
     """List the documents this library can read, newest title order."""
     return [dict(r) for r in db.execute("""
-        SELECT substr(id,1,16) AS document,title,pages,kind,reading_index
+        SELECT substr(id,1,8) AS document,title,pages,kind,reading_index
         FROM documents ORDER BY title""")]
 
 def document(db, prefix):
@@ -392,19 +422,23 @@ def blocks(db, doc_id, number):
         FROM page_lookup l JOIN passages p ON l.rowid=p.rowid
         WHERE l.id=? AND l.pdf_page=? ORDER BY l.block""", (doc_id,number))]
 
-def any_terms(db, text, limit, doc_id):
+def any_terms(db, text, limit, doc_id=None):
     """Fallback search: any term matches, best bm25 first."""
-    words=list(dict.fromkeys(terms(text)))
-    if not words or len(words)>24:
-        raise ValueError("Use one to 24 search terms")
+    words=query_terms(text,64)
+    if not words:
+        raise ValueError("Use at least one search term")
     pattern=" OR ".join(f'"{word}"' for word in words)
-    return [dict(r) for r in db.execute("""
-        SELECT p.pdf_page,p.block,p.kind,p.section,
+    query="""SELECT substr(d.id,1,8) AS document,d.title,d.source,p.pdf_page,p.block,p.kind,p.section,
                CASE WHEN p.kind='equation' THEN substr(p.body,1,600)
                     ELSE substr(p.body,1,600) END AS excerpt,p.asset
-        FROM passages p WHERE passages MATCH ? AND p.id=?
-        ORDER BY bm25(passages,0,0,0,0,1.5,1.3,1,0.7,0,0),p.block LIMIT ?""",
-        (pattern,doc_id,limit))]
+        FROM passages p JOIN documents d ON p.id=d.id WHERE passages MATCH ?"""
+    params=[pattern]
+    if doc_id:
+        query+=" AND p.id=?"
+        params.append(doc_id)
+    query+=" ORDER BY bm25(passages,0,0,0,0,1.5,1.3,1,0.7,0,0),p.block LIMIT ?"
+    params.append(limit)
+    return [dict(r) for r in db.execute(query,params)]
 
 def brief(db, prefix, topic, budget=8000):
     """An evidence pack: the pages that answer a topic, with equations and captions."""
@@ -615,7 +649,7 @@ def main():
                             "vector_memory_mb":round(vectors*4096/2**20,1),
                             "vector_note":vector_note(vectors)}
                 else:
-                    result={"coverage":coverage(db),"documents":documents(db)}
+                    result={"coverage":coverage(db,refresh=True),"documents":documents(db)}
         print(json.dumps(result,ensure_ascii=False,indent=2))
     except (sqlite3.Error,OSError,ValueError) as exc:
         p.exit(1,f"{exc}\n")
