@@ -10,6 +10,7 @@
   <p>让 Agent 检索本地 PDF，读到原页，核对引文。</p>
   <p>
     <a href="INSTALL.md"><strong>安装指南</strong></a> ·
+    <a href="docs/new-machine-setup.md">换新设备</a> ·
     <a href="AGENTS.md">Agent 安装说明</a> ·
     <a href="docs/pipeline.md">解析流水线</a>
   </p>
@@ -74,7 +75,7 @@ start docs/architecture.html        # macOS 用 open，Linux 用 xdg-open
 
 | 组件 | 职责 |
 | --- | --- |
-| MCP 服务 | `tools/knowledge_mcp.py` 用 stdio 提供六个文献工具，既能查已建好的库，也能投递新 PDF。另有一个服务 `tools/t2w_mcp.py`：把 t2w 的公式 CLI 包装成 MCP 工具，查完文献直接往 Word 里写公式；它在 DSH 里作为第二个自定义 MCP 服务器添加。 |
+| MCP 服务 | `tools/knowledge_mcp.py` 用 stdio 提供文献与 MathType 共七个工具：查库、投递新 PDF，以及把 LaTeX 占位符转成真正的 MathType OLE 公式 / 把 Markdown 报告构建成 MathType `.docx` + PDF。另有一个可选服务 `tools/t2w_mcp.py`：把 t2w 的公式 CLI 包装成 MCP 工具；它在 DSH 里作为第二个自定义 MCP 服务器添加。 |
 | 页块索引 | `tools/knowledge.py` 查 SQLite：`passages` 表用 FTS5 做 BM25，`vectors` 表存页块向量。 |
 | 语义服务 | `tools/ml_service.py` 监听 `8077`，提供 bge-m3 向量与重排；客户端融合 BM25 与向量排名，可用 bge-reranker-v2-m3 重排。服务或向量不可用时 `mode` 回落 `bm25`。 |
 | PDF 解析 | 队列把 `inbox/` 里的 PDF 交给 GPU 上的 MinerU，校验产物后归档到 `store/<ab>/<cd>/<sha256>/`；`bookindex.py` 另生成 `INDEX.md`。 |
@@ -175,6 +176,7 @@ uv run --python 3.11 tools/gb10_queue.py run
 | `page` | `document`、`pdf_page` | 按原顺序读一页的内容块；`from_block` 和 `count` 可续读。 |
 | `verify` | `document`、`pdf_page`、`quote` | 引文与页文比对，返回判定 `verdict` 和匹配分数。 |
 | `ingest` | `paths` | 接受 PDF 或目录的绝对路径，按 SHA-256 跳过已解析、已登记的文件；`dry_run` 只预览。 |
+| `mathtype` | `action` | Windows 专用：MathType 环境自检、把 `.docx` 里的 LaTeX 占位符转成真正的 MathType OLE（`Equation.DSMT4`），或把 Markdown 报告构建成带 MathType 公式的 `.docx` + PDF。耗时任务后台运行，用 `action="status"` 轮询。 |
 
 `document` 用源 PDF 的 SHA-256 前缀，工具输出统一为 8 位（输入接受至少 8 位的前缀）。`pdf_page` 从 1 开始，按 PDF 页面顺序。`search` 支持 `hybrid`、`bm25`、`vector`，`rerank: 0` 关闭重排。检索会忽略 `the`、`and`、`how` 等英文虚词；超过 24 个实词的长问句取前 24 个，不会因此报错。
 
@@ -188,6 +190,26 @@ uv run --python 3.11 tools/gb10_queue.py run
 | `partial` | 该页只匹配到部分引文，回页核对后重新提交原句。 |
 | `moved` | 同文档其他页命中，用 `found` 给的页码重新核验。 |
 | `missing` | 该页没有足够匹配的文本，重搜关键词或确认文档 ID。 |
+
+### 生成 MathType 公式与报告
+
+`tools/knowledge_mcp.py` 里的 `mathtype` 工具（`tools/mathtype_tool.py`）把此前的 MathType 公式流水线收进了同一个 MCP 服务，不需要另起 MCP 服务器或再装 `dsh-mathtype` 技能。它支持四个动作：
+
+| `action` | 用途 |
+| --- | --- |
+| `env` | 检查 MathType 7、Word、SDK、Python 依赖是否就绪 |
+| `convert` | 把已有 `.docx` 中的 `\[...\]` / `$...$` 占位符换成真正的 MathType OLE 对象（`dry_run: true` 只预览） |
+| `build` | Markdown（`\\[ ... \\]` 公式）→ 带 MathType 公式的 `.docx`，并可导出 PDF |
+| `status` | 查询后台任务；不传 `job_id` 列出最近 10 个任务 |
+
+```json
+{"action": "env"}
+{"action": "convert", "docx": "D:\\reports\\manuscript.docx", "size": "10.5"}
+{"action": "build", "markdown": "D:\\reports\\report.md", "out_dir": "D:\\reports", "size": "12"}
+{"action": "status", "job_id": "mt-20261219-200408-567b65", "wait_seconds": 30}
+```
+
+`convert` / `build` 是长任务：工具先等待 `wait_seconds`（默认 20，最多 45 秒），没完成就返回 `job_id`；用 `status` 继续等。完整参数、占位符写法、前置条件（MathType 7 桌面版 + Word 桌面版 + `tools/mathtype/requirements.txt`；`build` 还需 Pandoc 3.x）与安全说明见 [tools/mathtype/README.md](tools/mathtype/README.md)。任务日志在 `<库根>/catalog/mathtype-jobs/<job_id>/`。实际转换前请保存并关闭 Word/MathType；本实现不会主动杀掉正在编辑的 Word 进程。
 
 <p align="right"><a href="#readme-top">回到顶部</a></p>
 

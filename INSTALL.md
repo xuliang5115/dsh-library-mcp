@@ -2,7 +2,7 @@
 
 写给 Agent 照着做，每一步都有检查点。检查不通过就查末尾的排错表，不要自己发明绕路。
 
-装完会有三样东西：一个装 PDF 和索引的库目录、一个用 stdio 提供六个工具的 MCP 服务、一个能调它的客户端。
+装完会有三样东西：一个装 PDF 和索引的库目录、一个用 stdio 提供六个文献工具加 `mathtype` 的 MCP 服务、一个能调它的客户端。**换新设备或整套重配**另见 [docs/new-machine-setup.md](docs/new-machine-setup.md)。
 
 ## 0 · 依赖
 
@@ -13,8 +13,9 @@
 | 可选的 GPU 机器 | MinerU 把 PDF 变成页块 | 只有要投递 PDF 时才需要 |
 | 可选的 4.4 GB 显存或 CPU | bge-m3 与重排模型 | 只有要语义检索时才需要 |
 | 可选的 DeepSeek Harness 0.3+ | 用官方 Connectors 接入；也可以换任意 MCP 客户端 | — |
+| 可选的 MathType 7 桌面版 + Microsoft Word 桌面版 + Pandoc 3.x | 只有用 `mathtype` 工具才需要 | `python tools/mathtype/scripts/mt_env.py`（最后一行应为 `READY`） |
 
-其余都是标准库。向量要 `numpy`，页几何要 `pymupdf`，两者在 `knowledge.py` 里用 PEP 723 声明，`uv run` 会按需装。
+其余都是标准库。向量要 `numpy`，页几何要 `pymupdf`，两者在 `knowledge.py` 里用 PEP 723 声明，`uv run` 会按需装。MathType 工具的 Python 依赖（`pywin32`、`lxml`、`python-docx`、`Pillow`、`PyMuPDF`）在 [tools/mathtype/requirements.txt](tools/mathtype/requirements.txt)。
 
 ## 1 · 取代码
 
@@ -99,7 +100,7 @@ uv run tools/knowledge.py doctor # search_mode 应变 hybrid
 
 1. 打开 **插件 → Connectors**（连接器）。这是官方实验 bundle；本机 profile 若没有该页，先在插件页启用 `@deepseek-ai/dsh-client-ui-connectors`。
 2. 点 **Add MCP server**（添加 MCP 服务器）：名称 `library`，传输 `stdio`，命令填 Python 解释器绝对路径，参数逐项填 `-X`、`utf8`、`-B`、`<checkout>\tools\knowledge_mcp.py`，工作目录填库根目录。
-3. 环境变量填 `LIBRARY_ROOT=<库根>`、`LIBRARY_DB=<库根>\catalog\knowledge.sqlite3`、`LIBRARY_SOURCE=<原始 PDF 目录>`。没有密钥；保存后点 **测试连接**，应显示 6 个工具。
+3. 环境变量填 `LIBRARY_ROOT=<库根>`、`LIBRARY_DB=<库根>\catalog\knowledge.sqlite3`、`LIBRARY_SOURCE=<原始 PDF 目录>`。没有密钥；保存后点 **测试连接**，应显示 7 个工具（6 个文献工具 + `mathtype`）。
 4. 保存后它是 profile patch 里的 `mcp-server-library` 行（`@deepseek-ai/dsh-mcp-manager/server`），以后在 Connectors 的自定义服务器区管理。
 
 也可以直接写 profile 的 `cordis.patch.yml`（适合脚本或无 UI 环境）：
@@ -123,6 +124,8 @@ uv run tools/knowledge.py doctor # search_mode 应变 hybrid
 旧版 DeepSeek Harness 0.2.x 仍可用渲染脚本生成静态 bundle：`pwsh -File tools/install-library-mcp.ps1`，再 `plugin_manager action=install_bundle target="file:<checkout>/dsh/library-mcp"`。0.3+ 不要再用它：旧 bundle 把 `@deepseek-ai/dsh-mcp-client` 固定在 0.2.x，会被 0.3 的兼容检查禁用。
 
 **加上公式工具（可选）：** `tools/t2w_mcp.py` 是第二个服务，把 t2w 的公式 CLI 暴露成 `t2w_tools` / `t2w_generate` / `t2w_check` / `t2w_describe`。在 Connectors 里同样添加一个名为 `t2w` 的自定义 MCP 服务器：解释器同 `library`，参数最后一项换成 `<checkout>\tools\t2w_mcp.py`，环境变量设 `T2W_ROOT`、`T2W_EXE`、`T2W_PYTHON`。没有 `dist\cli\t2w.exe` 时服务改用 `python -m t2w`，需要该解释器装有 `python-docx`、`lxml`、`Pillow`、`olefile`。任意 MCP 客户端手写配置的写法见 README「顺手把公式也接上」。
+
+**MathType 公式工具（可选，已并入 `library` 服务）：** 不需要另配 MCP 服务器。装好 MathType 7、Word 桌面版与 `pip install -r tools\mathtype\requirements.txt`（`build` 还要 Pandoc 3.x）后，在会话里调用 `mathtype` 工具：`action="env"` 自检，`action="convert"` 把 `.docx` 的 LaTeX 占位符换成真正的 MathType OLE 对象，`action="build"` 从 Markdown 生成带 MathType 公式的 docx + PDF。后台任务用 `action="status"` 轮询。细节与示例见 [tools/mathtype/README.md](tools/mathtype/README.md)。
 
 ## 7 · 验收
 

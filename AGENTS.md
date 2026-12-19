@@ -4,7 +4,7 @@
 
 ## 装的是什么
 
-一个 stdio MCP 服务 `tools/knowledge_mcp.py`，六个工具——`list_documents`、`search`、`page`、`brief`、`verify`、`ingest`——查的是用用户 PDF 建起来的 SQLite 索引。数据不出本机，模型推理可选。
+一个 stdio MCP 服务 `tools/knowledge_mcp.py`，六个文献工具——`list_documents`、`search`、`page`、`brief`、`verify`、`ingest`——查的是用用户 PDF 建起来的 SQLite 索引；另有第七个工具 `mathtype`（Windows）：用本机 MathType 7 + Word 把 LaTeX 占位符写成真正的 MathType OLE 公式，或把 Markdown 报告构建成带 MathType 公式的 docx + PDF。数据不出本机，模型推理可选。
 
 细节见 [INSTALL.md](INSTALL.md)，目录布局与解析流水线见 [docs/pipeline.md](docs/pipeline.md)，架构见 [docs/architecture.html](docs/architecture.html)。
 
@@ -18,6 +18,7 @@
 6. **语义层只按需做**：用户要求或机器有 GPU 时，才跑 `tools/fetch_models.py`、`tools/ml_service.py`、`knowledge.py embed`。之后 `doctor` 必须是 `search_mode: hybrid`；还是 `bm25` 就直说，不要报成功。
 7. **接客户端**：DeepSeek Harness 0.3+ 用官方 **Connectors** 添加自定义 MCP（`@deepseek-ai/dsh-mcp-manager/server` 行；插件 → Connectors → 添加 MCP 服务器），不需要第三方 MCP 管理器或自建 bundle；Connectors 页默认是实验插件，没有该页时先在插件页启用 `@deepseek-ai/dsh-client-ui-connectors`。旧版 0.2.x 才用 `tools/install-library-mcp.ps1` 生成静态 mcp-client bundle。其他 MCP 客户端直接抄 [INSTALL.md](INSTALL.md) 里的 `mcpServers` 块。Harness 自带客户端，其他客户端直接说 stdio。
 8. **验收再汇报**：通过客户端调 `list_documents`，必须能看到 `coverage`；再对一句你确定存在的原话调 `verify`。汇报你实际看到的数字。
+9. **MathType 公式（用户要求时）**：先调 `mathtype` 工具 `action="env"`（或 `tools/mathtype/scripts/mt_env.py`），`READY` 再动手；要求 Word/MathType 已关闭。`action="build"` 从 Markdown 生成 MathType `.docx` + PDF，`action="convert"` 转换已有 `.docx` 的占位符，长任务用 `action="status"` 轮询。完整前置条件、占位符写法与示例见 [tools/mathtype/README.md](tools/mathtype/README.md)。
 
 ## 规则
 
@@ -32,7 +33,7 @@
 | 路径 | 作用 |
 |---|---|
 | `tools/knowledge.py` | 索引、检索、`brief`、`verify`、`doctor`、`rebuild`、`embed` |
-| `tools/knowledge_mcp.py` | stdio MCP 服务，六个工具 |
+| `tools/knowledge_mcp.py` + `tools/mathtype_tool.py` | stdio MCP 服务：六个文献工具 + `mathtype` 工具 |
 | `tools/semantic.py` | SQLite 里的向量、融合、可选重排 |
 | `tools/ml_service.py` | FastAPI：bge-m3 编码 + 交叉编码器重排 |
 | `tools/ingest.py` | PDF 入队，按 SHA-256 去重 |
@@ -40,6 +41,7 @@
 | `tools/bookindex.py` | 每本文献的 `INDEX.md` 与页码偏移 |
 | `tools/textrepair.py` | 字体编码损伤的可复核修补 |
 | `tools/install-library-mcp.ps1` / `.sh` | 用模板渲染本机的 MCP 配置 |
+| `tools/mathtype/` | MathType 公式套件：脚本、模板、示例与 `build.py`；完整说明见其 `README.md` |
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 

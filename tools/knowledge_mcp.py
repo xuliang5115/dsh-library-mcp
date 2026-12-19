@@ -2,7 +2,8 @@
 # requires-python = ">=3.10"
 # dependencies = ["numpy", "pymupdf"]
 # ///
-"""MCP (stdio) server for this library: search, read a page, brief, verify a quote.
+"""MCP (stdio) server for this library: search, read a page, brief, verify a quote,
+ingest a PDF, and build MathType OLE equations/reports with the ``mathtype`` tool.
 
 Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout, so any MCP client can use
 it without extra Python packages. Diagnostics go to stderr only.
@@ -14,7 +15,7 @@ from contextlib import closing
 
 import knowledge
 
-SERVER = {"name": "library", "version": "1.0.0"}
+SERVER = {"name": "library", "version": "1.1.0"}
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 DOC = {"type": "string", "description": "Document ID, its first 8+ characters, e.g. aae501c2."}
@@ -117,6 +118,59 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "mathtype",
+        "description": "MathType formula tool (Windows): convert LaTeX placeholders in a Word .docx "
+                       "into real editable MathType OLE objects (Equation.DSMT4), or build a Markdown "
+                       "report into a MathType .docx and PDF. Needs MathType 7 desktop, Microsoft Word "
+                       "desktop and the Python packages in tools/mathtype/requirements.txt; the "
+                       "Markdown build also needs Pandoc. Close Word and MathType before a real job. "
+                       "Long jobs run in the background: convert/build return a job_id after "
+                       "wait_seconds and you poll action='status'; dry_run and env return immediately. "
+                       "Use action='env' first on a new machine.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["env", "convert", "build", "status"],
+                           "default": "env",
+                           "description": "env = check MathType/Word/SDK readiness; convert = turn "
+                                          "LaTeX placeholders in a .docx into MathType OLE objects; "
+                                          "build = Markdown -> MathType .docx (+ PDF); status = poll a job."},
+                "docx": {"type": "string",
+                         "description": "Absolute path to the source .docx for action='convert'. Each "
+                                        "display equation must be its own paragraph as \\[...\\] "
+                                        "(optionally with \\tag{7}); inline equations are $...$."},
+                "markdown": {"type": "string",
+                             "description": "Absolute path to the Markdown source for action='build'. "
+                                            "Write display formulas as \\\\[ ... \\\\] and inline math "
+                                            "as $...$; do not include \\\\tag{} (numbers are added "
+                                            "by postprocess_eq.py)."},
+                "output": {"type": "string",
+                           "description": "For action='convert': output .docx path. Default: "
+                                          "<docx>-MathType.docx. Must differ from the input."},
+                "out_dir": {"type": "string",
+                            "description": "For action='build': output directory. Default: the "
+                                           "Markdown file's directory. Writes <stem>.docx, "
+                                           "<stem>.pdf (unless pdf=false) and <stem>.draft.docx."},
+                "size": {"type": "string",
+                         "description": "Equation font size, e.g. '10.5' or '12'. Optional for "
+                                        "convert; default '12' for build."},
+                "dry_run": {"type": "boolean", "default": False,
+                            "description": "For action='convert': list placeholders without "
+                                           "launching Word or changing files."},
+                "pdf": {"type": "boolean", "default": True,
+                        "description": "For action='build': also export a PDF through Word."},
+                "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 45,
+                                 "description": "For convert/build/status: wait this many seconds "
+                                                "for the job. A still-running job returns its "
+                                                "job_id. Defaults: 20 for convert/build, 0 for status."},
+                "job_id": {"type": "string",
+                           "description": "For action='status': job id returned by convert/build. "
+                                          "Omit to list the ten most recent jobs."}
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -127,6 +181,9 @@ def connect():
 
 
 def call(name, args):
+    if name == "mathtype":
+        import mathtype_tool
+        return mathtype_tool.call(args)
     with closing(connect()) as db:
         if name == "list_documents":
             return {"coverage": knowledge.coverage(db, refresh=True), "documents": knowledge.documents(db)}
