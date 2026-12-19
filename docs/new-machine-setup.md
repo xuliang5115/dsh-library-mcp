@@ -20,16 +20,16 @@
 
 ## 1 · 取代码
 
-仓库已设为**私有**（仅个人使用），匿名访问会 404；克隆或用浏览器下载 ZIP 都需要有权限的 GitHub 账号授权。推荐使用 SSH（或先 `gh auth login` 再 `gh repo clone`）：
+仓库已设为**公开**，可直接克隆或用浏览器 Download ZIP：
 
 ```powershell
 cd D:\backpack
-gh repo clone xuliang5115/dsh-library-mcp
+git clone https://github.com/xuliang5115/dsh-library-mcp.git
+# 或者：gh repo clone xuliang5115/dsh-library-mcp
 # 或者：git clone git@github.com:xuliang5115/dsh-library-mcp.git
 cd dsh-library-mcp
 ```
 
-- 没有配 SSH 时：在 GitHub 网页登录后 → 仓库 → Code → Download ZIP；或 HTTPS clone 时用 Personal Access Token / Git Credential Manager。
 - 不要下载带 `store/`、`library/`、`catalog/` 的旧数据到仓库里，数据目录应独立。
 
 ## 2 · 准备 Python 环境
@@ -126,7 +126,7 @@ $py = "D:\backpack\dsh-library-mcp\.venv\Scripts\python.exe"   # 换成你的解
 - **改代码或配置后要重启 MCP 进程**：`library` 是 stdio 子进程，不会因改了 `knowledge_mcp.py`、`library.env`、MathType 脚本或环境变量而自动重载。改完后在 Connectors 里把该服务器关闭再打开、修改该行配置触发重建，或重启 DSH；只刷新页面不够。
 - **MathType 不另建服务器**：`mathtype` 已并入 `library`，不要再为它添加第二个 `library` 或重复 MCP；需要独立公式生成时才加 `t2w`（独立服务器，名 `t2w`，`T2W_*`）。
 - **工具调用超时**：`mathtype` 单次调用最多等 45 秒；DSH 默认工具超时通常够用，本机 profile 行配置为 `toolCallTimeoutMs: 120000`。任务未完成时用 `action="status"` 轮询，不是失败。
-- **私有仓库与数据分开**：`library.env` 被 `.gitignore` 排除，不要提交；PDF、索引、`catalog\mathtype-jobs\` 都在库目录，不在仓库里。换设备时仓库拉代码，库目录另拷或重建。
+- **仓库与数据分开**：仓库是公开的，`library.env` 被 `.gitignore` 排除，**不要提交**；PDF、索引、`catalog\mathtype-jobs\` 都在库目录，不在仓库里。换设备时仓库拉代码，库目录另拷或重建。
 - **其他 MCP 客户端**：通用 `mcpServers.library` 块同样用绝对路径 Python + `-X utf8 -B <repo>\tools\knowledge_mcp.py` + `LIBRARY_*`，行为与 Connectors 一致。
 
 ## 6 · 接上后验收
@@ -146,7 +146,7 @@ $py = "D:\backpack\dsh-library-mcp\.venv\Scripts\python.exe"   # 换成你的解
 
 - `dsh-library-mcp` 是 GitHub 仓库 + Python MCP 服务，不是 npm 上的 DSH bundle；仓库根目录也没有 `dsh.bundle` manifest（只有 `dsh/library-mcp` 这个 0.2.x 旧静态 bundle，0.3+ 会被兼容检查禁用）。
 - DSH 的 **Plugins → Add plugin** 输入裸名会按 npm 包名查找；`npm view dsh-library-mcp` 是 404，所以输入 `dsh-library-mcp` 装不上，以后也**不要**这样装。
-- 换设备请从 GitHub 取代码：`gh repo clone`、`git clone`，或登录 GitHub 后 Code → Download ZIP；然后按第 2–5 步装 Python 依赖、迁移库目录、用官方 Connectors 接入。**仓库已设为私有**，克隆或下载 ZIP 需要你的 GitHub 账号授权，匿名访问 404。
+- 换设备请从 GitHub 取代码：`git clone`、`gh repo clone`，或 GitHub 网页 Code → Download ZIP；然后按第 2–5 步装 Python 依赖、迁移库目录、用官方 Connectors 接入。仓库已设为**公开**，不需要登录/授权即可克隆或下载（但 npm 上仍没有 `dsh-library-mcp` 这个包，所以插件里输入它仍然装不上）。
 - 不需要安装 `dsh-mathtype` 插件，也不需要旧 `dsh-mcp-tools`；MathType 已是 `library` 的第 7 个工具，只靠第 5 步的 Connectors 配置即可。
 - **Python 环境、MathType 7、Word、Pandoc 不会被 DSH 或 GitHub 自动安装**，第 2–4 步仍然要做；`library.env` 也不在仓库里。
 

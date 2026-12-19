@@ -29,7 +29,7 @@ cd dsh-library-mcp
 
 直接拷目录也一样。**代码和库要分开**：仓库是代码，库是数据，只有库需要备份。
 
-> 仓库已设为**私有**（仅个人使用）：匿名访问返回 404。没配 SSH 时，用 `gh auth login` 后 `gh repo clone xuliang5115/dsh-library-mcp`，或登录 GitHub 网页后 Code → Download ZIP；HTTPS 克隆需 Personal Access Token / Git Credential Manager。完整换机清单与 Connectors 注意事项见 [docs/new-machine-setup.md](docs/new-machine-setup.md)。
+> 仓库已设为**公开**，可直接克隆或下载。下面以 SSH 为例；没配 SSH 时用 HTTPS：`git clone https://github.com/xuliang5115/dsh-library-mcp.git`，或在 GitHub 网页 → Code → Download ZIP。完整换机清单与 Connectors 注意事项见 [docs/new-machine-setup.md](docs/new-machine-setup.md)。
 
 ## 2 · 配一次
 
@@ -105,7 +105,7 @@ uv run tools/knowledge.py doctor # search_mode 应变 hybrid
 3. 环境变量填 `LIBRARY_ROOT=<库根>`、`LIBRARY_DB=<库根>\catalog\knowledge.sqlite3`、`LIBRARY_SOURCE=<原始 PDF 目录>`。没有密钥；保存后点 **测试连接**，应显示 7 个工具（6 个文献工具 + `mathtype`）。
 4. 保存后它是 profile patch 里的 `mcp-server-library` 行（`@deepseek-ai/dsh-mcp-manager/server`），以后在 Connectors 的自定义服务器区管理。
 
-> **配置 Connectors 的注意事项**（仓库已设为私有；名称固定 `library`；必须用绝对路径；测试应显示 7 个工具；改代码或 env 后要重启 MCP 进程；旧 `dsh-mcp-tools` / `@local/dsh-library-mcp` 不要再装）见 [docs/new-machine-setup.md#connector-notes](docs/new-machine-setup.md#connector-notes)。
+> **配置 Connectors 的注意事项**（仓库已设为公开；名称固定 `library`；必须用绝对路径；测试应显示 7 个工具；改代码或 env 后要重启 MCP 进程；旧 `dsh-mcp-tools` / `@local/dsh-library-mcp` 不要再装）见 [docs/new-machine-setup.md#connector-notes](docs/new-machine-setup.md#connector-notes)。
 
 也可以直接写 profile 的 `cordis.patch.yml`（适合脚本或无 UI 环境）：
 

@@ -46,10 +46,11 @@
 
 问「哪篇论文讲过这个方法」，一段命中摘要就能指路。要引公式或数值，还得知道它在哪一页、上下文怎么说。这个项目把 PDF 拆成按页的正文、公式和题注块，让 MCP 客户端用文档 ID、PDF 页码和块号找回出处。
 
-交互版能悬停、能一步步走完 search → verify；[源码](docs/architecture.html)。仓库已设为私有，GitHub Pages 不再公开；克隆后直接双击本地的 `docs/architecture.html` 即可（单文件、无外部依赖）。仓库需有权限的 GitHub 账号克隆或下载：
+交互版能悬停、能一步步走完 search → verify；[源码](docs/architecture.html)。GitHub Pages 目前未启用，克隆或下载后直接双击本地 `docs/architecture.html` 即可（单文件、无外部依赖）。仓库已设为公开，HTTPS / SSH 均可克隆：
 
 ```powershell
-gh repo clone xuliang5115/dsh-library-mcp
+git clone https://github.com/xuliang5115/dsh-library-mcp.git
+# 或：gh repo clone xuliang5115/dsh-library-mcp
 start docs/architecture.html        # macOS 用 open，Linux 用 xdg-open
 ```
 
@@ -86,10 +87,10 @@ start docs/architecture.html        # macOS 用 open，Linux 用 xdg-open
 
 ### 准备文献库
 
-准备 [uv][uv-url] 或 Python 3.10+，以及一个仓库之外的库目录。仓库为私有，有权限的账号用 SSH 克隆。
+准备 [uv][uv-url] 或 Python 3.10+，以及一个仓库之外的库目录。仓库为公开的，HTTPS 或 SSH 均可克隆：
 
 ```sh
-git clone git@github.com:xuliang5115/dsh-library-mcp.git
+git clone https://github.com/xuliang5115/dsh-library-mcp.git
 cd dsh-library-mcp
 ```
 
